@@ -11,7 +11,8 @@ import { packageName, rosWorkspace } from "./ros/export";
 import { type Change, type Doc, Session, type Store } from "./session";
 import { type Field, SNIPPETS, type Step, type Values, shownLimits, snippetById } from "./snippets";
 import { standing, twoLegged } from "./stance";
-import { Viewer } from "./viewer";
+import { movers, reach } from "./reach";
+import { type Hand, Viewer } from "./viewer";
 
 // Draws the panel and passes on what people do. The session owns what's open; the player owns playing it.
 
@@ -209,10 +210,16 @@ function pointOut(control: HTMLElement, link: string): void {
   for (const off of ["pointerleave", "focusout"]) control.addEventListener(off, () => viewer?.highlight([]));
 }
 
+/** On the poses tab, parts of the robot can be pulled into place. */
+const hand: Hand = {
+  holds: (link) => tab === "poses" && movers(session.robot, link).length > 0,
+  pull: (link, point, target) => { player.hold(reach(session.robot, link, point, target, player.positions).positions); showMoment(); },
+};
+
 function posesSection() {
   if (!session.ctx.joints.length) return h("section", {}, h("h2", {}, "Poses"), h("p", {}, "This robot has no joints with limits, so there is nothing to pose."));
   const shown = () => Object.fromEntries(session.ctx.joints.map((j) => [j.name, tidyShown(j, player.positions[j.name])]));
-  return h("section", {}, h("h2", {}, "Poses"), h("p", { className: "soft" }, "Move the joints by hand, then save the pose to use in your program."),
+  return h("section", {}, h("h2", {}, "Poses"), h("p", { className: "soft" }, viewer ? "Drag a part of the robot, or use the sliders. Then save the pose to use in your program." : "Move the joints with the sliders, then save the pose to use in your program."),
     h("div", { className: "stack" },
       ...session.ctx.joints.map((j, i) => {
         const { min, max, step } = shownLimits(j);
@@ -478,6 +485,7 @@ addEventListener("drop", (e) => {
 try { viewer = new Viewer($("view")); } catch {
   $("view").append(h("p", {}, "This browser can't show 3D graphics (WebGL). You can still build a program and export it."));
 }
+if (viewer) viewer.hand = hand;
 if (import.meta.env.DEV) Object.assign(window, { portrait: (w: number, h: number) => viewer?.portrait(w, h) }); // for library/pictures.mjs
 follow({ robot: "new", resized: false, note: session.welcome });
 offered().then((some) => { if (some.length !== real.length) { real = some; render(); } });

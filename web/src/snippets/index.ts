@@ -4,10 +4,11 @@ import { driveShape, driveStraight, turnOnTheSpot } from "./drive";
 import { goToPose } from "./go-to-pose";
 import { playSequence } from "./play-sequence";
 import { sweep } from "./sweep";
+import { wait } from "./wait";
 import type { Context, Snippet, Values } from "./types";
 
 export * from "./types";
-export const SNIPPETS: Snippet[] = [goToPose, sweep, playSequence, driveStraight, turnOnTheSpot, driveShape];
+export const SNIPPETS: Snippet[] = [goToPose, sweep, playSequence, driveStraight, turnOnTheSpot, driveShape, wait];
 export const snippetById = (id: string): Snippet => {
   const s = SNIPPETS.find((x) => x.id === id);
   if (!s) throw new Error(`There's no snippet called "${id}".`);

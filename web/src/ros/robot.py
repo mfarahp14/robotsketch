@@ -94,7 +94,8 @@ class Robot:
         point.time_from_start.nanosec = int((duration % 1) * 1e9)
         goal.trajectory.points = [point]
 
-        self._log(f"Moving to {', '.join(f'{n} {v:g}' for n, v in targets.items())} in {duration:.1f} s")
+        what = f"Moving to {', '.join(f'{n} {v:g}' for n, v in targets.items())} in" if targets else "Waiting"
+        self._log(f"{what} {duration:.1f} s")
         sent = self._controller.send_goal_async(goal)
         self._goal = self._finish(sent)
         if not self._goal.accepted:

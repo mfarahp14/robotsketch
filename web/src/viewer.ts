@@ -8,6 +8,13 @@ import { type Positions, type Robot, type Shape, forwardKinematics, poseMatrix }
 
 const DEFAULT_COLOR: NonNullable<Shape["color"]> = [0.8, 0.8, 0.83, 1];
 
+/** Takes hold of parts of the robot and pulls them about. Points are in the link's own frame, targets in the robot's. */
+export interface Hand {
+  /** Whether this link can be pulled right now. */
+  holds(link: string): boolean;
+  pull(link: string, point: [number, number, number], target: [number, number, number]): void;
+}
+
 export class Viewer {
   private renderer = new THREE.WebGLRenderer({ antialias: true });
   private scene = new THREE.Scene();
@@ -36,6 +43,7 @@ export class Viewer {
     this.scene.add(new THREE.HemisphereLight("#fff", "#6b6580", 1.5), key, fill, this.grid, this.path, this.body);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("change", () => this.draw());
+    this.grabbing();
     painting.arrived = () => this.draw();
     new ResizeObserver(() => this.resize()).observe(host);
   }
@@ -58,6 +66,51 @@ export class Viewer {
       holder.scale.set(...g.scale);
       try { holder.add(painted(loadMesh(g.filename, assets), shape)); } catch { /* the panel lists what's missing */ }
     }
+  }
+
+  /** What happens when parts are dragged. Without it, dragging only turns the view. */
+  hand: Hand | null = null;
+
+  private grabbing(): void {
+    const canvas = this.renderer.domElement, ray = new THREE.Raycaster();
+    let held: { link: string; point: THREE.Vector3; plane: THREE.Plane; id: number } | null = null;
+    const aim = (e: PointerEvent) => {
+      const r = canvas.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.camera);
+      return ray;
+    };
+    const under = (e: PointerEvent) => {
+      const hit = this.hand && aim(e).intersectObject(this.body, true)[0];
+      if (!hit) return null;
+      for (const [link, group] of this.links) for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) if (o === group) return this.hand!.holds(link) ? { link, at: hit.point } : null;
+      return null;
+    };
+    // Before the camera controls get it, so that they stay still while a part is pulled.
+    canvas.addEventListener("pointerdown", (e) => {
+      if (e.button || !e.isPrimary) return;
+      const part = under(e);
+      if (!part) return;
+      this.controls.enabled = false;
+      canvas.setPointerCapture(e.pointerId);
+      canvas.style.cursor = "grabbing";
+      held = {
+        link: part.link, point: this.links.get(part.link)!.worldToLocal(part.at.clone()), id: e.pointerId,
+        plane: new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new THREE.Vector3()), part.at),
+      };
+      this.highlight([part.link]);
+    }, { capture: true });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!held) { if (e.pointerType === "mouse" && !e.buttons) canvas.style.cursor = under(e) ? "grab" : ""; return; }
+      const to = e.pointerId === held.id && aim(e).ray.intersectPlane(held.plane, new THREE.Vector3());
+      if (to) this.hand?.pull(held.link, held.point.toArray(), this.body.worldToLocal(to).toArray());
+    });
+    for (const end of ["pointerup", "pointercancel"] as const) canvas.addEventListener(end, (e) => {
+      if (e.pointerId !== held?.id) return;
+      held = null;
+      this.controls.enabled = true;
+      canvas.style.cursor = "";
+      this.highlight([]);
+    });
   }
 
   /** Makes these links stand out until the next call. */

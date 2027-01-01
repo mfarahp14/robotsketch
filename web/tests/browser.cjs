@@ -66,6 +66,21 @@ async function main() {
 
   // poses
   await tab("poses");
+  const box = await page.locator("#view canvas").boundingBox(), middle = [box.x + box.width / 2, box.y + box.height / 2], angles = () => page.locator("#panel output").allTextContents();
+  // Somewhere on the arm the pointer turns into a hand.
+  let grip = null;
+  for (let dy = -200; dy <= 200 && !grip; dy += 20) for (let dx = -200; dx <= 200 && !grip; dx += 20) {
+    await page.mouse.move(middle[0] + dx, middle[1] + dy);
+    if (await page.evaluate(() => document.querySelector("#view canvas").style.cursor) === "grab") grip = [middle[0] + dx, middle[1] + dy];
+  }
+  check("a part of the robot can be taken hold of", !!grip);
+  const still = (await angles()).join();
+  await page.mouse.down(); await page.mouse.move(grip[0] + 40, grip[1] + 60, { steps: 6 }); await page.mouse.up();
+  check("pulling a part moves the joints", (await angles()).join() !== still, still);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await tab("program"); await page.mouse.move(...grip); await page.mouse.move(grip[0] + 40, grip[1] + 60);
+  check("parts can only be pulled while posing", (await page.evaluate(() => document.querySelector("#view canvas").style.cursor)) !== "grab");
+  await tab("poses");
   await page.locator("#hand-0").fill("30"); await page.fill("#pose-name", "wave hi"); await page.click("#pose-save"); await settle();
   check("a pose is saved", (await page.textContent("#pose-2")) === "wave hi");
   await page.reload(); await page.waitForSelector("#play:enabled"); await tab("poses");

@@ -65,7 +65,7 @@ export function motorFor({ hold, move }: Effort): number {
 }
 
 /** The joints between the base and each limb. */
-function limbsOf(robot: Robot): { limbs: Joint[]; base: Set<string> } {
+export function limbsOf(robot: Robot): { limbs: Joint[]; base: Set<string> } {
   const base = new Set([robot.root]), limbs: Joint[] = [];
   for (const j of robot.joints) if (base.has(j.parent)) { if (j.type === "fixed") base.add(j.child); else limbs.push(j); }
   return { limbs, base };
