@@ -89,6 +89,12 @@ describe("real robots' habits", () => {
     expect(xml).not.toContain("p3d");
     expect(xml).toContain("gz-sim-imu-system");
   });
+  it("leaves out collision shapes of no size", () => {
+    const shape = (r: string) => `<collision><geometry><sphere radius="${r}"/></geometry></collision>`;
+    const { xml } = urdfForRos({ robot: parseUrdf(`<robot name="r">${link("a", shape("0.0") + shape("0.2"))}</robot>`), assets: new Map(), measures: new Map(), fixed: true }, "r_robot", null);
+    expect(xml).not.toContain('radius="0.0"');
+    expect(xml).toContain('radius="0.2"');
+  });
   it("gives sensors with the same name different ones", () => {
     const robot = parseUrdf(`<robot name="r">${link("a")}<gazebo reference="a"><sensor name="eye" type="camera"/><sensor name="eye" type="depth"/></gazebo></robot>`);
     const { xml } = urdfForRos({ robot, assets: new Map(), measures: new Map(), fixed: true }, "r_robot", null);

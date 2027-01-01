@@ -52,6 +52,12 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
   const raised = fixed ? standing(robot, measures, true) : 0, height = fixed ? 0 : 0.01 - low;
   const xml = edit(robot.xml, (x) => {
     for (const el of [...x.all("ros2_control"), ...x.all("plugin")]) if (isOldMotors(el) || isOldPlugin(el)) el.remove();
+    // Gazebo ignores a size of zero and uses one of its own, which can be as big as the robot.
+    for (const el of x.all("collision")) {
+      const shape = el.querySelector("box, sphere, cylinder");
+      const sizes = shape && ["size", "radius", "length"].flatMap((k) => shape.getAttribute(k)?.trim().split(/\s+/).map(Number) ?? []);
+      if (sizes?.some((v) => !(v > 0))) el.remove();
+    }
     const sensors = new Set<string>(); // Gazebo joins parts that are fixed together, and then refuses two sensors with one name
     for (const el of x.all("sensor")) {
       const name = el.getAttribute("name") ?? "sensor";

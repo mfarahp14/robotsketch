@@ -1,18 +1,19 @@
 import "./style.css";
 import type { Assets } from "./assets";
-import { $, attempt, button, count, h, icon, iconButton, notify, numberBox, picker } from "./dom";
+import { $, attempt, button, count, h, icon, iconButton, holdButton, notify, numberBox, picker, stepper } from "./dom";
 import { dropped, picked, readFiles, save, zip } from "./files";
 import { Player } from "./player";
 import { KINDS, LIBRARY, type RealRobot, download, offered } from "./library";
 import pictures from "./library.webp";
 import { PRESETS, type Variable } from "./presets";
-import { fromShown, tidyShown, unitOf } from "./robot";
+import { type DrivenJoint, type Vec3, forwardKinematics, fromShown, tidyShown, unitOf } from "./robot";
+import { Vector3 } from "three";
 import { packageName, rosWorkspace } from "./ros/export";
 import { type Change, type Doc, Session, type Store } from "./session";
 import { type Field, SNIPPETS, type Step, type Values, shownLimits, snippetById } from "./snippets";
-import { standing, twoLegged } from "./stance";
+import { middleOf, spaceOf, standing, twoLegged } from "./stance";
 import { movers, reach } from "./reach";
-import { type Hand, Viewer } from "./viewer";
+import { Viewer } from "./viewer";
 
 // Draws the panel and passes on what people do. The session owns what's open; the player owns playing it.
 
@@ -180,28 +181,21 @@ function variablesSection() {
     if (!(value >= v.min && value <= v.max)) { render(); throw new Error(`${v.label} must be between ${v.min} and ${v.max} ${v.unit}.`); }
     change((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = value; });
   };
-  return h("section", {}, h("h2", {}, "What are your variables?"), h("p", { className: "soft" }, "Drag to reshape the robot, or type a number."),
+  return h("section", {}, h("h2", {}, "What are your variables?"), h("p", { className: "soft" }, "Hold − or + to reshape the robot, or type a number."),
     h("div", { className: "stack" }, ...preset.variables.map((v) =>
       variableView(v, s.vars[v.key], (x) => set(v, x)))));
 }
 
 function variableView(v: Variable, value: number, set: (x: number) => void) {
-  const box = numberBox(`var-${v.key}`, value, v, set);
-  box.setAttribute("aria-label", `${v.label} in ${v.unit}`);
-  const slider = h("input", {
-    id: `var-slide-${v.key}`, type: "range", min: v.min, max: v.max, step: v.step, "aria-label": v.label,
-    oninput: () => { // only the view changes until the slider is let go, so undo takes back the whole drag
-      player.stop();
-      transport();
-      box.value = slider.value;
-      const robot = session.tryOut((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = Number(slider.value); });
-      viewer?.show(robot, session.assets, stand(robot));
-      showRobot();
-    },
-    onchange: () => attempt(() => set(Number(slider.value))),
-  });
-  slider.value = String(value);
-  return h("div", { className: "slider" }, h("span", {}, v.label), h("span", { className: "amount" }, box, h("span", { className: "unit" }, v.unit)), slider);
+  // Only the view changes until the button is let go, so undo takes back the whole change.
+  const live = (x: number) => {
+    player.stop();
+    transport();
+    const robot = session.tryOut((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = x; });
+    viewer?.show(robot, session.assets, stand(robot));
+    showRobot();
+  };
+  return h("div", { className: "dial" }, h("span", {}, v.label), stepper(`var-${v.key}`, `${v.label} in ${v.unit}`, value, v, v.step, { live, set }), h("span", { className: "unit" }, v.unit));
 }
 
 /** Lights up what a joint moves while its control is in use, so its name means something. */
@@ -210,32 +204,60 @@ function pointOut(control: HTMLElement, link: string): void {
   for (const off of ["pointerleave", "focusout"]) control.addEventListener(off, () => viewer?.highlight([]));
 }
 
-/** On the poses tab, parts of the robot can be pulled into place. */
-const hand: Hand = {
-  holds: (link) => tab === "poses" && movers(session.robot, link).length > 0,
-  pull: (link, point, target) => { player.hold(reach(session.robot, link, point, target, player.positions).positions); showMoment(); },
-};
+/** Where a joint is, to a tenth of a degree or a millimetre: as much as fits its box. */
+const angleNow = (j: DrivenJoint) => { const k = j.type === "prismatic" ? 1000 : 10; return Math.round(tidyShown(j, player.positions[j.name]) * k) / k || 0; };
+
+/** The part being moved on the poses tab, and the place on it that was tapped. */
+let grip: { link: string; point: Vec3 } | null = null;
+const WAYS: [string, string, Vec3][] = [["forward", "Forward", [1, 0, 0]], ["up", "Up", [0, 0, 1]], ["left", "Left", [0, 1, 0]], ["back", "Back", [-1, 0, 0]], ["down", "Down", [0, 0, -1]], ["right", "Right", [0, -1, 0]]];
+
+/** Buttons that move one part, working out the joints for it. */
+function partSection() {
+  const { robot, measures } = session, can = robot.links.filter((l) => movers(robot, l.name).length && (l.shapes.length || l.collisions.length)).map((l) => l.name);
+  if (!can.length) return null;
+  if (!grip || !can.includes(grip.link)) {
+    const link = can.reduce((a, b) => (movers(robot, b).length > movers(robot, a).length ? b : a)); // most often the hand
+    grip = { link, point: middleOf(robot, measures, link) };
+  }
+  const size = spaceOf(robot, measures)?.getSize(new Vector3()).length() || 1, tap = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05].findLast((x) => x <= size / 50) ?? 0.001;
+  const held = grip, where = () => new Vector3(...held.point).applyMatrix4(forwardKinematics(robot, player.positions).get(held.link)!);
+  const way = ([id, label, to]: (typeof WAYS)[number]) => {
+    const along = new Vector3(...to);
+    let from: Vector3 | null = null, stuck = 0;
+    const go = (far: number) => {
+      from ??= where();
+      const gone = where().sub(from).dot(along);
+      player.hold(reach(robot, held.link, held.point, from.clone().addScaledVector(along, gone + far).toArray(), player.positions).positions);
+      stuck = where().sub(from).dot(along) - gone < far * 0.2 ? stuck + 1 : 0;
+      if (stuck === 10) notify(`That's as far as it goes ${label.toLowerCase()} from here.`);
+      showMoment();
+    };
+    return holdButton(`part-${id}`, `Move ${held.link} ${label.toLowerCase()}`, { step: () => { from = null; stuck = 0; go(tap); }, glide: (s) => go(s * size * 0.2) }, {}, label);
+  };
+  const block = h("div", { className: "stack" }, h("h3", {}, "Move a part"),
+    h("label", { className: "field" }, viewer ? "Tap a part of the robot, or choose one" : "Part", picker("part", can, held.link, (link) => { grip = { link, point: middleOf(robot, measures, link) }; render(); })),
+    h("div", { className: "ways" }, ...WAYS.map(way)),
+    h("p", { className: "soft" }, `Hold a button to keep moving. One tap is ${tap >= 0.01 ? `${tap * 100} cm` : `${tap * 1000} mm`}. Forward and left are the robot's own.`));
+  pointOut(block, held.link);
+  return block;
+}
 
 function posesSection() {
   if (!session.ctx.joints.length) return h("section", {}, h("h2", {}, "Poses"), h("p", {}, "This robot has no joints with limits, so there is nothing to pose."));
   const shown = () => Object.fromEntries(session.ctx.joints.map((j) => [j.name, tidyShown(j, player.positions[j.name])]));
-  return h("section", {}, h("h2", {}, "Poses"), h("p", { className: "soft" }, viewer ? "Drag a part of the robot, or use the sliders. Then save the pose to use in your program." : "Move the joints with the sliders, then save the pose to use in your program."),
+  return h("section", {}, h("h2", {}, "Poses"), h("p", { className: "soft" }, "Move the robot how you want it, then save the pose to use in your program."),
     h("div", { className: "stack" },
+      partSection(),
+      h("h3", { className: "gap" }, "Move one joint"),
       ...session.ctx.joints.map((j, i) => {
-        const { min, max, step } = shownLimits(j);
-        const label = (v: number) => `${v} ${unitOf(j)}`;
-        const out = h("output", { id: `hand-out-${i}` }, label(tidyShown(j, player.positions[j.name])));
-        const slider = h("input", {
-          id: `hand-${i}`, type: "range", min, max, step,
-          oninput: (e: Event) => {
-            player.hold({ [j.name]: fromShown(j, Number((e.target as HTMLInputElement).value)) });
-            out.textContent = label(tidyShown(j, player.positions[j.name]));
-            showRobot();
-            transport();
-          },
-        });
-        slider.value = String(tidyShown(j, player.positions[j.name]));
-        const row = h("label", { className: "slider" }, h("span", {}, j.name), out, slider);
+        const range = shownLimits(j), live = (v: number) => { player.hold({ [j.name]: fromShown(j, v) }); showMoment(); };
+        const set = (v: number) => {
+          if (!(v >= range.min && v <= range.max)) { showMoment(); throw new Error(`${j.name} goes from ${range.min} to ${range.max} ${unitOf(j)}.`); }
+          live(v);
+        };
+        const row = h("div", { className: "dial" }, h("span", {}, j.name),
+          stepper(`hand-${i}`, `${j.name} in ${j.type === "prismatic" ? "metres" : "degrees"}`, angleNow(j), range, j.type === "prismatic" ? 0.005 : 1, { live, set }),
+          h("span", { className: "unit" }, unitOf(j)));
         pointOut(row, j.child);
         return row;
       }),
@@ -429,8 +451,8 @@ function transport(): void {
 function showMoment(): void {
   showRobot();
   session.ctx.joints.forEach((j, i) => {
-    const slider = $<HTMLInputElement>(`hand-${i}`), v = tidyShown(j, player.positions[j.name]);
-    if (slider) { slider.value = String(v); $(`hand-out-${i}`).textContent = `${v} ${unitOf(j)}`; }
+    const box = $<HTMLInputElement>(`hand-${i}`), x = String(angleNow(j));
+    if (box) box.value = x;
   });
   transport();
 }
@@ -485,7 +507,13 @@ addEventListener("drop", (e) => {
 try { viewer = new Viewer($("view")); } catch {
   $("view").append(h("p", {}, "This browser can't show 3D graphics (WebGL). You can still build a program and export it."));
 }
-if (viewer) viewer.hand = hand;
+if (viewer) viewer.tapped = (link, point) => {
+  if (tab !== "poses") return;
+  if (!movers(session.robot, link).length) return notify(`${link} can't move: no joint carries it.`);
+  grip = { link, point };
+  render();
+  viewer?.highlight([link]);
+};
 if (import.meta.env.DEV) Object.assign(window, { portrait: (w: number, h: number) => viewer?.portrait(w, h) }); // for library/pictures.mjs
 follow({ robot: "new", resized: false, note: session.welcome });
 offered().then((some) => { if (some.length !== real.length) { real = some; render(); } });

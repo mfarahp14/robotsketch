@@ -49,38 +49,35 @@ async function main() {
 
   // sizes
   await page.fill("#var-base", "0.2"); await page.press("#var-base", "Tab"); await settle();
-  check("typing a size keeps the keyboard's place", (await page.evaluate(() => document.activeElement.id)) === "var-slide-base");
+  check("typing a size keeps the keyboard's place", (await page.evaluate(() => document.activeElement.id)) === "var-base-more");
   await page.fill("#var-base", "9"); await page.press("#var-base", "Enter"); await settle();
   check("a size out of range is refused", (await notice()).includes("between") && (await page.inputValue("#var-base")) === "0.2");
   await page.fill("#var-upper", "0.5"); await page.click("#next"); await settle();
   check("an edit and the click that ends it both land", (await count("#pose-name")) === 1);
   await tab("robot");
   check("the edit was kept", (await page.inputValue("#var-upper")) === "0.5");
-  await page.locator("#var-slide-fore").scrollIntoViewIfNeeded();
-  const slider = await page.locator("#var-slide-fore").boundingBox();
-  await page.mouse.move(slider.x + slider.width * 0.1, slider.y + slider.height / 2); await page.mouse.down();
-  for (const k of [0.3, 0.5, 0.7]) await page.mouse.move(slider.x + slider.width * k, slider.y + slider.height / 2);
-  await page.mouse.up(); await settle();
+  const hold = async (id, ms) => { const el = page.locator(id); await el.scrollIntoViewIfNeeded(); await el.hover(); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); await settle(); };
+  await hold("#var-fore-more", 1200);
   const dragged = await page.inputValue("#var-fore"); await page.click("#undo"); await settle();
-  check("undo takes back a whole drag", Number(dragged) > 1 && (await page.inputValue("#var-fore")) === "0.25", dragged);
+  check("undo takes back everything done in one hold", Number(dragged) > 0.3 && (await page.inputValue("#var-fore")) === "0.25", dragged);
 
   // poses
   await tab("poses");
-  const box = await page.locator("#view canvas").boundingBox(), middle = [box.x + box.width / 2, box.y + box.height / 2], angles = () => page.locator("#panel output").allTextContents();
-  // Somewhere on the arm the pointer turns into a hand.
-  let grip = null;
-  for (let dy = -200; dy <= 200 && !grip; dy += 20) for (let dx = -200; dx <= 200 && !grip; dx += 20) {
-    await page.mouse.move(middle[0] + dx, middle[1] + dy);
-    if (await page.evaluate(() => document.querySelector("#view canvas").style.cursor) === "grab") grip = [middle[0] + dx, middle[1] + dy];
-  }
-  check("a part of the robot can be taken hold of", !!grip);
-  const still = (await angles()).join();
-  await page.mouse.down(); await page.mouse.move(grip[0] + 40, grip[1] + 60, { steps: 6 }); await page.mouse.up();
-  check("pulling a part moves the joints", (await angles()).join() !== still, still);
+  const box = await page.locator("#view canvas").boundingBox(), angles = () => page.locator(".dial input").evaluateAll((all) => all.map((x) => x.value).join());
+  await page.click("#hand-0-more"); check("a tap moves a joint one degree", (await page.inputValue("#hand-0")) === "1", await page.inputValue("#hand-0"));
+  await page.focus("#hand-0-less"); await page.keyboard.press("Enter"); check("the keyboard can tap too", (await page.inputValue("#hand-0")) === "0");
+  await hold("#hand-1-more", 1000); const far = Number(await page.inputValue("#hand-1")); await page.waitForTimeout(300);
+  check("holding keeps a joint moving until it's let go", far > 5 && Number(await page.inputValue("#hand-1")) === far, far);
+  await page.fill("#hand-1", "999"); await page.press("#hand-1", "Enter"); check("an angle out of range is refused", (await notice()).includes("goes from") && Number(await page.inputValue("#hand-1")) === far);
+  const before = await angles(); await hold("#part-down", 900); check("holding a direction moves the part", (await angles()) !== before, before);
+  const still = await angles();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2 + 30, { steps: 5 }); await page.mouse.up();
+  check("dragging only turns the view", (await angles()) === still);
+  // Tapping a part picks it.
+  const part = () => page.inputValue("#part"), first = await part(); let other = first;
+  for (let dy = 200; dy >= -200 && other === first; dy -= 20) { await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + dy); other = await part(); }
+  check("tapping a part chooses it", other !== first, other);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
-  await tab("program"); await page.mouse.move(...grip); await page.mouse.move(grip[0] + 40, grip[1] + 60);
-  check("parts can only be pulled while posing", (await page.evaluate(() => document.querySelector("#view canvas").style.cursor)) !== "grab");
-  await tab("poses");
   await page.locator("#hand-0").fill("30"); await page.fill("#pose-name", "wave hi"); await page.click("#pose-save"); await settle();
   check("a pose is saved", (await page.textContent("#pose-2")) === "wave hi");
   await page.reload(); await page.waitForSelector("#play:enabled"); await tab("poses");

@@ -101,6 +101,10 @@ export function spaceOf(robot: Robot, measures: Measures, q = rest(robot), count
   for (const [name, box] of boxesOf(robot, measures)) if (box && counts(name)) all.union(box.clone().applyMatrix4(at.get(name)!));
   return all.isEmpty() ? null : all;
 }
+/** The middle of a part, in its own frame. */
+export function middleOf(robot: Robot, measures: Measures, link: string): [number, number, number] {
+  return boxesOf(robot, measures).get(link)?.getCenter(new Vector3()).toArray() ?? [0, 0, 0];
+}
 /** How far the robot's own origin sits above the floor. Free robots stand on it. Held ones are raised if their base reaches
  *  below it, or if they hang from their base, by enough to swing. */
 export function standing(robot: Robot, measures: Measures, fixed: boolean): number {

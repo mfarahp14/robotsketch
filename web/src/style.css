@@ -57,8 +57,17 @@ input[type=file] { display: none; }
 label.field { display: grid; gap: 4px; font-size: 14px; }
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; font-size: 14px; }
 .slider input { grid-column: 1 / -1; }
-.amount { display: flex; align-items: center; gap: 6px; }
-.slider .amount input { grid-column: auto; width: 78px; min-height: 36px; padding: 4px 8px; text-align: right; }
+.dial { display: grid; grid-template-columns: 1fr auto 24px; align-items: center; gap: 8px; font-size: 14px; }
+.dial > span:first-child { overflow-wrap: anywhere; }
+.stepper { display: flex; }
+.stepper input { width: 84px; text-align: center; border-radius: 0; font-variant-numeric: tabular-nums; }
+.stepper button { width: 44px; padding: 0; flex: none; }
+.stepper button:first-child { border-right: 0; border-radius: 8px 0 0 8px; }
+.stepper button:last-child { border-left: 0; border-radius: 0 8px 8px 0; }
+.stepper :focus-visible { position: relative; }
+.hold { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.hold:active { background: var(--tint); border-color: var(--accent); }
+.ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .unit { min-width: 22px; color: var(--soft); }
 .icon { width: 16px; height: 16px; flex: none; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .choice .icon { margin-right: 8px; color: var(--accent); }
