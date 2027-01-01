@@ -106,6 +106,12 @@ export class Session {
     const moved = fitToLimits(next, this.robot, this.ctx);
     return { ...this.commit(next), note: moved ? MOVED : "" };
   }
+  /** What the robot would be after an edit, without making it. */
+  tryOut(edit: (d: Doc) => void): Robot {
+    const next = structuredClone(this.doc);
+    edit(next);
+    return parseUrdf(urdfOf(next));
+  }
   openPreset(id: string): Change { return this.commit(docFor(presetSource(id))); }
 
   /** Opens an imported robot with the files it came with. If it's the robot that's already open

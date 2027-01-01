@@ -11,6 +11,8 @@ export function starterPoses(robot: Robot): Poses {
   };
 }
 export function starterSteps(ctx: Context): Step[] {
-  // The sequence ends stretched out, which makes the sweep after it easy to see.
-  return ["play_sequence", "sweep"].map(snippetById).filter((s) => !s.unfit(ctx)).map((s, i) => ({ id: i + 1, snippet: s.id, values: s.defaults(ctx) }));
+  const steps = ["play_sequence", "sweep"].map(snippetById).filter((s) => !s.unfit(ctx)).map((s, i) => ({ id: i + 1, snippet: s.id, values: s.defaults(ctx) }));
+  // Robots start at home, so go somewhere else first. Ending stretched out makes the sweep easy to see.
+  for (const s of steps) if (s.snippet === "play_sequence" && ctx.poses.reach) s.values.poses = ["reach", "home", "reach"];
+  return steps;
 }

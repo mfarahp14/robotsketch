@@ -1,0 +1,114 @@
+// Clicks through the built app in a real browser: npm run build && npm run test:browser
+// Needs Playwright with Chromium. vitest covers the logic; this covers the panel and what it's wired to.
+const { chromium } = require("playwright");
+const { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } = require("node:fs");
+const { join } = require("node:path");
+const { tmpdir } = require("node:os");
+const { unzipSync } = require("fflate");
+
+const url = "file://" + join(__dirname, "../dist/index.html");
+const dir = mkdtempSync(join(tmpdir(), "robotsketch-"));
+let failed = 0;
+const check = (name, good, got = "") => { if (!good) failed++; console.log(good ? "ok  " : "FAIL", name, good ? "" : got); };
+
+/** A cube of this size as an STL file. */
+function cube(size) {
+  const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+  const faces = quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]), out = Buffer.alloc(84 + faces.length * 50);
+  out.writeUInt32LE(faces.length, 80);
+  faces.forEach((f, i) => f.forEach((v, k) => [v & 1, (v >> 1) & 1, (v >> 2) & 1].forEach((n, m) => out.writeFloatLE(n * size, 96 + i * 50 + k * 12 + m * 4))));
+  return out;
+}
+function folder(name, { size = 0.1, limits = 'lower="-1" upper="1"', effort = 5, alsoHas } = {}) {
+  const link = (n) => `<link name="${n}"><inertial><mass value="1"/><inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/></inertial>
+    <visual><geometry><mesh filename="package://p/meshes/part.stl"/></geometry></visual><collision><geometry><box size=".1 .1 .1"/></geometry></collision></link>`;
+  const urdf = (n) => `<robot name="${n}">${link("base")}${link("arm")}<joint name="j" type="revolute"><parent link="base"/><child link="arm"/>
+    <axis xyz="0 0 1"/><limit ${limits} effort="${effort}" velocity="1"/></joint></robot>`;
+  mkdirSync(join(dir, name, "meshes"), { recursive: true });
+  for (const n of [name, alsoHas].filter(Boolean)) writeFileSync(join(dir, name, `${n}.urdf`), urdf(n));
+  writeFileSync(join(dir, name, "meshes/part.stl"), cube(size));
+  return join(dir, name);
+}
+
+async function main() {
+  const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  const settle = () => page.waitForTimeout(150), notice = () => page.textContent("#notice"), count = (s) => page.locator(s).count();
+  const tab = async (id) => { await page.click(`#tab-${id}`); await settle(); };
+  const add = async (path) => { await page.setInputFiles("#pick-folder", path); await page.waitForTimeout(400); };
+  const download = async (id) => {
+    const [d] = await Promise.all([page.waitForEvent("download"), page.click(id)]);
+    return { name: d.suggestedFilename(), data: readFileSync(await d.path()) };
+  };
+  await page.goto(url);
+  await page.waitForSelector("#play:enabled");
+
+  // sizes
+  await page.fill("#var-base", "0.2"); await page.press("#var-base", "Tab"); await settle();
+  check("typing a size keeps the keyboard's place", (await page.evaluate(() => document.activeElement.id)) === "var-slide-base");
+  await page.fill("#var-base", "9"); await page.press("#var-base", "Enter"); await settle();
+  check("a size out of range is refused", (await notice()).includes("between") && (await page.inputValue("#var-base")) === "0.2");
+  await page.fill("#var-upper", "0.5"); await page.click("#next"); await settle();
+  check("an edit and the click that ends it both land", (await count("#pose-name")) === 1);
+  await tab("robot");
+  check("the edit was kept", (await page.inputValue("#var-upper")) === "0.5");
+  const slider = await page.locator("#var-slide-fore").boundingBox();
+  await page.mouse.move(slider.x + slider.width * 0.1, slider.y + slider.height / 2); await page.mouse.down();
+  for (const k of [0.3, 0.5, 0.7]) await page.mouse.move(slider.x + slider.width * k, slider.y + slider.height / 2);
+  await page.mouse.up(); await settle();
+  const dragged = await page.inputValue("#var-fore"); await page.click("#undo"); await settle();
+  check("undo takes back a whole drag", Number(dragged) > 1 && (await page.inputValue("#var-fore")) === "0.25", dragged);
+
+  // poses
+  await tab("poses");
+  await page.locator("#hand-0").fill("30"); await page.fill("#pose-name", "wave hi"); await page.click("#pose-save"); await settle();
+  check("a pose is saved", (await page.textContent("#pose-2")) === "wave hi");
+  await page.reload(); await page.waitForSelector("#play:enabled"); await tab("poses");
+  check("work survives a reload", (await count("#pose-2")) === 1);
+
+  // program
+  await tab("program");
+  await page.click("#play"); await page.waitForTimeout(700);
+  check("playing marks the step", (await page.textContent("#play")) === "Pause" && (await count("#step-0.now")) === 1 && (await page.textContent("#doing")).startsWith("1. "));
+  await page.click("#play");
+  await page.fill("#s2-end", "999"); await page.press("#s2-end", "Enter"); await settle();
+  check("a bad step stops playing and is counted on its tab", (await page.isDisabled("#play")) && (await count("#tab-program .count")) === 1);
+  await tab("export"); check("a bad step stops the ROS export", await page.isDisabled("#export-ros"));
+  await page.click("#undo"); await settle(); check("undo brings the export back", await page.isEnabled("#export-ros"));
+  check("the project downloads", (await download("#export-ros")).name === "arm_robot.zip" && (await download("#export-urdf")).name === "arm.urdf");
+  await tab("program"); await page.click("#s1-x"); await settle(); await page.click("#s2-x"); await settle();
+  check("an empty program says so", (await count(".empty")) === 1);
+
+  // importing
+  await add(folder("two", { alsoHas: "other" }));
+  check("a folder with two robots asks which, from any tab", (await count("#urdf-1")) === 1);
+  await add(folder("aaa", { size: 0.1 })); await add(folder("bbb", { size: 0.2 })); await page.click("#undo"); await settle(); await tab("export");
+  const files = unzipSync((await download("#export-ros")).data), mesh = Object.entries(files).find(([p]) => p.endsWith(".stl"))[1];
+  check("undoing an import brings back its own 3D files", cube(0.1).equals(Buffer.from(mesh)));
+  await tab("poses"); await page.fill("#pose-name", "mine"); await page.click("#pose-save"); await settle(); await page.reload(); await settle();
+  check("3D files lost in a reload are asked for", (await count("#tab-robot .count")) === 1);
+  await add(join(dir, "aaa")); await tab("poses");
+  check("adding them back keeps the work", (await page.getByText("mine").count()) === 1);
+  await add(folder("weak", { effort: 0 })); await page.click("#fix-effort"); await settle();
+  check("the check-up fixes a robot", (await count("#finding-effort")) === 0);
+  await page.click("#undo"); await settle(); check("and undo brings the problem back", (await count("#finding-effort")) === 1);
+  for (const [name, text, says] of [["x.xacro", "<a/>", "Xacro"], ["x.urdf", "<robot", "valid XML"]]) {
+    writeFileSync(join(dir, name), text); await page.setInputFiles("#pick-files", join(dir, name)); await settle();
+    check(`${name} is explained`, (await notice()).includes(says), await notice());
+  }
+  check("no errors on the page", !errors.length, errors);
+
+  const phone = await browser.newPage({ viewport: { width: 375, height: 740 } });
+  await phone.goto(url); await phone.waitForSelector("#play:enabled");
+  for (const id of ["robot", "poses", "program", "export"]) {
+    await phone.click(`#tab-${id}`); await phone.waitForTimeout(100);
+    const fit = await phone.evaluate(() => [document.documentElement.scrollWidth, document.querySelector("#panel h2").getBoundingClientRect().top - document.getElementById("tabs").getBoundingClientRect().bottom]);
+    check(`${id} fits a phone and starts at its heading`, fit[0] <= 375 && fit[1] >= 0, fit);
+  }
+  await browser.close();
+}
+main().catch((e) => { console.error(e); failed++; }).finally(() => { rmSync(dir, { recursive: true }); process.exit(failed ? 1 : 0); });

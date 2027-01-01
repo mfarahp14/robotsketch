@@ -21,6 +21,9 @@ let chosenFiles: Assets = new Map();
 let pointedAt = ""; // the finding whose parts stand out on the robot
 let playing = false, now = 0, lastFrame = 0;
 let viewer: Viewer | null = null;
+/** The stages of making a robot, in order. One shows at a time. */
+const TABS = [["robot", "Robot"], ["poses", "Poses"], ["program", "Program"], ["export", "Export"]] as const;
+let tab: (typeof TABS)[number][0] = "robot";
 
 /** Brings the view in line with the session after a change to it. */
 function follow(change: Change | null): void {
@@ -52,6 +55,8 @@ async function openFiles(files: { path: string; file: File }[]): Promise<void> {
   if (!files.length) return;
   const all = await readFiles(files);
   const urdfs = [...all.keys()].filter((p) => /\.urdf$/i.test(p)).sort();
+  tab = "robot"; // where the choice of robot, the check-up and missing files show up
+  toTop = true;
   if (!urdfs.length) {
     // 3D files picked on their own fill the gaps in the robot that's already open.
     if (session.missing.length) return follow(session.addFiles(all));
@@ -87,6 +92,17 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, 
 }
 const button = (id: string, text: string, onclick: () => unknown, props: Record<string, unknown> = {}) =>
   h("button", { type: "button", id, onclick: () => attempt(onclick), ...props }, text);
+const ICONS = { up: "M8 13V3M3.5 7.5 8 3l4.5 4.5", down: "M8 3v10M3.5 8.5 8 13l4.5-4.5", close: "m4 4 8 8M12 4l-8 8", plus: "M8 3v10M3 8h10" };
+function icon(name: keyof typeof ICONS): Node {
+  const t = document.createElement("template");
+  t.innerHTML = `<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+  return t.content.firstElementChild!;
+}
+const iconButton = (id: string, name: keyof typeof ICONS, label: string, onclick: () => unknown, props: Record<string, unknown> = {}) => {
+  const el = button(id, "", onclick, { "aria-label": label, title: label, ...props });
+  el.append(icon(name));
+  return el;
+};
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
 const showNumber = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
 
@@ -157,13 +173,35 @@ function variablesSection() {
     if (!(value >= v.min && value <= v.max)) { render(); throw new Error(`${v.label} must be between ${v.min} and ${v.max} ${v.unit}.`); }
     change((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = value; });
   };
-  return h("section", {}, h("h2", {}, "What are your variables?"),
-    h("div", { className: "pair gap" }, ...preset.variables.map((v) =>
-      h("label", { className: "field" }, `${v.label} (${v.unit})`, numberBox(`var-${v.key}`, s.vars[v.key], v, (x) => set(v, x))))));
+  return h("section", {}, h("h2", {}, "What are your variables?"), h("p", { className: "soft" }, "Drag to reshape the robot, or type a number."),
+    h("div", { className: "stack" }, ...preset.variables.map((v) =>
+      variableView(v, s.vars[v.key], (x) => set(v, x)))));
+}
+
+function variableView(v: Variable, value: number, set: (x: number) => void) {
+  const box = numberBox(`var-${v.key}`, value, v, set);
+  box.setAttribute("aria-label", `${v.label} in ${v.unit}`);
+  const slider = h("input", {
+    id: `var-slide-${v.key}`, type: "range", min: v.min, max: v.max, step: v.step, "aria-label": v.label,
+    oninput: () => { // only the view changes until the slider is let go, so undo takes back the whole drag
+      stop();
+      box.value = slider.value;
+      viewer?.show(session.tryOut((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = Number(slider.value); }), session.assets, positions, false);
+    },
+    onchange: () => attempt(() => set(Number(slider.value))),
+  });
+  slider.value = String(value);
+  return h("div", { className: "slider" }, h("span", {}, v.label), h("span", { className: "amount" }, box, h("span", { className: "unit" }, v.unit)), slider);
+}
+
+/** Lights up what a joint moves while its control is in use, so its name means something. */
+function pointOut(control: HTMLElement, link: string): void {
+  for (const on of ["pointerenter", "focusin"]) control.addEventListener(on, () => viewer?.highlight([link]));
+  for (const off of ["pointerleave", "focusout"]) control.addEventListener(off, () => viewer?.highlight([]));
 }
 
 function posesSection() {
-  if (!session.ctx.joints.length) return null;
+  if (!session.ctx.joints.length) return h("section", {}, h("h2", {}, "Poses"), h("p", {}, "This robot has no joints with limits, so there is nothing to pose yet."));
   const shown = () => Object.fromEntries(session.ctx.joints.map((j) => [j.name, tidyShown(j, positions[j.name])]));
   return h("section", {}, h("h2", {}, "Poses"), h("p", { className: "soft" }, "Move the joints by hand, then save the pose to use in your program."),
     h("div", { className: "stack" },
@@ -181,7 +219,9 @@ function posesSection() {
           },
         });
         slider.value = String(tidyShown(j, positions[j.name]));
-        return h("label", { className: "slider" }, h("span", {}, j.name), out, slider);
+        const row = h("label", { className: "slider" }, h("span", {}, j.name), out, slider);
+        pointOut(row, j.child);
+        return row;
       }),
       h("form", {
         className: "row", onsubmit: (e: Event) => {
@@ -204,7 +244,7 @@ function posesSection() {
           viewer?.pose(positions);
           render();
         }, { title: "Show this pose" }),
-        button(`pose-x-${i}`, "×", () => change((d) => { delete d.poses[name]; }), { "aria-label": `Delete pose ${name}` }))))));
+        iconButton(`pose-x-${i}`, "close", `Delete pose ${name}`, () => change((d) => { delete d.poses[name]; })))))));
 }
 
 function fieldView(step: Step, f: Field, set: (v: Values[string]) => void) {
@@ -216,39 +256,13 @@ function fieldView(step: Step, f: Field, set: (v: Values[string]) => void) {
   return h("div", { className: "field wide stack" }, h("span", { className: "soft" }, f.label),
     h("div", { className: "row" }, ...list.map((p, i) => h("span", { className: "chip" },
       picker(`${id}-${i}`, Object.keys(session.ctx.poses), p, (x) => set(list.with(i, x))),
-      button(`${id}-x-${i}`, "×", () => set(list.toSpliced(i, 1)), { "aria-label": `Remove ${p}` }))),
-    button(`${id}-add`, "+ Pose", () => set([...list, Object.keys(session.ctx.poses)[0] ?? ""]))));
+      iconButton(`${id}-x-${i}`, "close", `Remove ${p}`, () => set(list.toSpliced(i, 1))))),
+    button(`${id}-add`, "Add pose", () => set([...list, Object.keys(session.ctx.poses)[0] ?? ""]))));
 }
 
 function programSection(found: string[][]) {
   const edit = (i: number, key: string, v: Values[string]) => change((d) => { d.steps[i].values[key] = v; });
   const swap = (i: number, k: number) => change((d) => { [d.steps[i], d.steps[k]] = [d.steps[k], d.steps[i]]; });
-  return h("section", {}, h("h2", {}, "What should it do?"), h("p", { className: "soft" }, "Add snippets and fill in the blanks. They run from top to bottom."),
-    h("div", { className: "stack" },
-      ...session.doc.steps.map((step, i) => {
-        const s = snippetById(step.snippet);
-        return h("div", { className: "step", id: `step-${i}` },
-          h("div", { className: "row" }, h("h3", {}, s.title),
-            button(`s${step.id}-up`, "↑", () => swap(i, i - 1), { className: "quiet", disabled: i === 0, "aria-label": "Move up" }),
-            button(`s${step.id}-down`, "↓", () => swap(i, i + 1), { className: "quiet", disabled: i === session.doc.steps.length - 1, "aria-label": "Move down" }),
-            button(`s${step.id}-x`, "×", () => change((d) => { d.steps.splice(i, 1); }), { className: "quiet", "aria-label": `Remove ${s.title}` })),
-          h("div", { className: "pair" }, ...s.fields(session.ctx, step.values).map((f) => fieldView(step, f, (v) => edit(i, f.key, v)))),
-          ...found[i].map((p) => h("p", { className: "bad" }, p)));
-      }),
-      ...SNIPPETS.map((s) => {
-        const unfit = s.unfit(session.ctx);
-        return h("button", {
-          type: "button", id: `add-${s.id}`, className: "choice", disabled: !!unfit,
-          onclick: () => change((d) => { d.steps.push({ id: Math.max(0, ...d.steps.map((x) => x.id)) + 1, snippet: s.id, values: s.defaults(session.ctx) }); }),
-        }, h("b", {}, `+ ${s.title}`), h("span", {}, unfit ?? s.blurb));
-      }),
-      h("label", { className: "check" }, h("input", { id: "repeat", type: "checkbox", checked: session.doc.repeat, onchange: (e: Event) => change((d) => { d.repeat = (e.target as HTMLInputElement).checked; }) }), "Repeat until stopped")));
-}
-
-function exportSection(found: string[][]) {
-  const { robot, assets } = session;
-  const blocked = found.some((p) => p.length);
-  const pkg = packageName(robot.name);
   const out = h("output", {}, `${Math.round(session.doc.speed * 100)}%`);
   const speed = h("input", {
     id: "speed", type: "range", min: 5, max: 100, step: 5,
@@ -256,10 +270,48 @@ function exportSection(found: string[][]) {
     onchange: (e: Event) => change((d) => { d.speed = Number((e.target as HTMLInputElement).value) / 100; }),
   });
   speed.value = String(Math.round(session.doc.speed * 100));
+  return h("section", {}, h("h2", {}, "What should it do?"), h("p", { className: "soft" }, "Snippets run from top to bottom. Press play to watch."),
+    h("div", { className: "stack" },
+      !session.doc.steps.length && h("p", { className: "empty" }, "No steps yet. Add a snippet below and the robot will do it."),
+      ...session.doc.steps.map((step, i) => {
+        const s = snippetById(step.snippet);
+        return h("div", { className: "step", id: `step-${i}` },
+          h("div", { className: "row" }, h("h3", {}, `${i + 1}. ${s.title}`),
+            iconButton(`s${step.id}-up`, "up", `Move step ${i + 1} up`, () => swap(i, i - 1), { className: "quiet", disabled: i === 0 }),
+            iconButton(`s${step.id}-down`, "down", `Move step ${i + 1} down`, () => swap(i, i + 1), { className: "quiet", disabled: i === session.doc.steps.length - 1 }),
+            iconButton(`s${step.id}-x`, "close", `Remove step ${i + 1}`, () => change((d) => { d.steps.splice(i, 1); }), { className: "quiet" })),
+          h("div", { className: "pair" }, ...s.fields(session.ctx, step.values).map((f) => fieldView(step, f, (v) => edit(i, f.key, v)))),
+          ...found[i].map((p) => h("p", { className: "bad" }, p)));
+      }),
+      h("h3", { className: "gap" }, "Add a snippet"),
+      ...SNIPPETS.map((s) => {
+        const unfit = s.unfit(session.ctx);
+        return h("button", {
+          type: "button", id: `add-${s.id}`, className: "choice", disabled: !!unfit,
+          onclick: () => change((d) => { d.steps.push({ id: Math.max(0, ...d.steps.map((x) => x.id)) + 1, snippet: s.id, values: s.defaults(session.ctx) }); }),
+        }, h("b", {}, icon("plus"), s.title), h("span", {}, unfit ?? s.blurb));
+      }),
+      h("label", { className: "check" }, h("input", { id: "repeat", type: "checkbox", checked: session.doc.repeat, onchange: (e: Event) => change((d) => { d.repeat = (e.target as HTMLInputElement).checked; }) }), "Repeat until stopped"),
+      h("label", { className: "slider" }, h("span", {}, "Top speed, as a share of each joint's limit"), out, speed),
+      h("p", { className: "soft" }, "Moves that would go faster than this take longer instead.")));
+}
+
+function command(id: string, what: string, text: string) {
+  const code = h("code", { id }, text);
+  return h("div", { className: "command" }, h("span", { className: "soft" }, what), code, button(`copy-${id}`, "Copy", async () => {
+    try { await navigator.clipboard.writeText(text); notify("Copied."); } catch { // some browsers and embedded pages don't allow it
+      getSelection()?.selectAllChildren(code);
+      notify("This page can't copy for you. The command is selected, so press Ctrl-C or Cmd-C.");
+    }
+  }, { "aria-label": `Copy the command for: ${what}` }));
+}
+
+function exportSection(found: string[][]) {
+  const { robot, assets } = session;
+  const blocked = found.some((p) => p.length);
+  const pkg = packageName(robot.name);
   return h("section", {}, h("h2", {}, "Take it to ROS 2"),
     h("p", { className: "soft" }, "You get a project that builds and runs with one command, with pretend motors or in the Gazebo physics simulator. Needs ROS 2 Jazzy."),
-    h("label", { className: "slider" }, h("span", {}, "Speed, as a share of each joint's limit"), out, speed),
-    h("p", { className: "soft" }, "Moves that would go faster than this take longer instead."),
     h("div", { className: "row" },
       button("export-ros", "Export ROS 2 project", () => save(`${pkg}.zip`, zip(rosWorkspace({ robot, assets, measures: session.measures, fixed: session.doc.fixed, poses: session.doc.poses, steps: session.doc.steps, repeat: session.doc.repeat, speed: session.doc.speed }))),
         { className: "main", disabled: blocked || !session.ctx.joints.length }),
@@ -267,12 +319,45 @@ function exportSection(found: string[][]) {
     session.findings.some((f) => f.level === "breaks") && h("p", { className: "bad" }, "The check-up found problems that will show up in Gazebo."),
     blocked && h("p", { className: "bad" }, "Fix the steps marked in red before exporting to ROS 2."),
     session.missing.length > 0 && h("p", { className: "bad" }, "The missing 3D models won't be in the ROS 2 project, so the robot will look incomplete there."),
-    h("p", { className: "soft gap" }, "Then unzip it and run ", h("code", {}, `bash ${pkg}_ws/start.sh`), ", or for physics ", h("code", {}, `bash ${pkg}_ws/start.sh gazebo`)));
+    h("h3", { className: "gap" }, "Run it"), h("p", { className: "soft" }, "Unzip the project, open a terminal where you unzipped it, and run one of these."),
+    command("run", "Pretend motors, to check the moves", `bash ${pkg}_ws/start.sh`),
+    command("run-gazebo", "Real physics, in Gazebo", `bash ${pkg}_ws/start.sh gazebo`));
+}
+
+function open(next: typeof tab): void {
+  tab = next;
+  viewer?.highlight([]);
+  pointedAt = "";
+  toTop = true;
+  render();
+}
+function drawTabs(found: string[][]): void {
+  const wrong = {
+    robot: session.findings.filter((f) => f.level === "breaks").length + Number(session.missing.length > 0), poses: 0,
+    program: found.filter((p) => p.length).length, export: 0,
+  };
+  $("tabs").replaceChildren(...TABS.map(([id, name], i) => h("button", {
+    type: "button", role: "tab", id: `tab-${id}`, "aria-selected": tab === id, "aria-controls": "panel", tabindex: tab === id ? 0 : -1,
+    onclick: () => open(id),
+    onkeydown: (e: KeyboardEvent) => {
+      const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: TABS.length - 1 }[e.key];
+      if (to === undefined || !TABS[to]) return;
+      e.preventDefault();
+      open(TABS[to][0]);
+      $(`tab-${id}`).focus();
+      setTimeout(() => $(`tab-${TABS[to][0]}`).focus());
+    },
+  }, name, wrong[id] > 0 && h("span", { className: "count", title: "Needs attention" }, String(wrong[id]), h("span", { className: "unseen" }, " to fix")))));
+  $("panel").setAttribute("aria-labelledby", `tab-${tab}`);
+}
+function nextButton() {
+  const next = TABS[TABS.findIndex(([id]) => id === tab) + 1];
+  return next ? h("section", { className: "next" }, button("next", `Next: ${next[1]}`, () => open(next[0]))) : null;
 }
 
 // Redrawing replaces the panel's elements. Wait until a click in progress has landed, or
 // leaving a number box by pressing a button would remove that button before it's released.
-let pointerDown = false, queued = false;
+let pointerDown = false, queued = false, toTop = false;
 addEventListener("pointerdown", () => { pointerDown = true; }, true);
 for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => { pointerDown = false; if (queued) setTimeout(draw); }, true);
 function render(): void {
@@ -287,10 +372,17 @@ function draw(): void {
   const typed = $<HTMLInputElement>("pose-name")?.value ?? "";
   const open = new Set([...document.querySelectorAll("#panel details[open] summary")].map((s) => s.textContent));
   const found = session.problems;
-  const sections = [robotSection(), checkupSection(), variablesSection(), posesSection(), programSection(found), exportSection(found)];
+  const sections = [...{
+    robot: () => [robotSection(), checkupSection(), variablesSection()], poses: () => [posesSection()],
+    program: () => [programSection(found)], export: () => [exportSection(found)],
+  }[tab](), nextButton()];
+  drawTabs(found);
   const top = $("panel").scrollTop;
   $("panel").replaceChildren(...sections.filter((s) => s !== null));
-  $("panel").scrollTop = top;
+  $("panel").scrollTop = toTop ? 0 : top;
+  // On a phone the page itself scrolls, under the 3D view and the tabs.
+  if (toTop) scrollBy(0, Math.min(0, $("panel").getBoundingClientRect().top - $("tabs").getBoundingClientRect().bottom));
+  toTop = false;
   for (const s of document.querySelectorAll("#panel summary")) if (open.has(s.textContent)) (s.parentElement as HTMLDetailsElement).open = true;
   if ($("pose-name")) $<HTMLInputElement>("pose-name").value = typed;
   if (focus) $(focus)?.focus({ preventScroll: true });
@@ -311,6 +403,8 @@ function transport(): void {
   time.disabled = !session.segments.length;
   $("clock").textContent = `${now.toFixed(1)} / ${total.toFixed(1)} s`;
   const step = playing ? sample(session.segments, now)?.step : undefined;
+  const at = now > 0 ? sample(session.segments, now)?.step : undefined;
+  $("doing").textContent = at === undefined ? count(session.doc.steps.length, "step") : `${at + 1}. ${snippetById(session.doc.steps[at].snippet).title}`;
   document.querySelectorAll("#panel .step[id^=step-]").forEach((el, i) => el.classList.toggle("now", i === step));
 }
 function seek(t: number): void {
@@ -354,6 +448,7 @@ $("undo").onclick = () => attempt(() => follow(session.undo()));
 $("redo").onclick = () => attempt(() => follow(session.redo()));
 addEventListener("keydown", (e) => {
   const typing = e.target instanceof HTMLInputElement && /text|number/.test(e.target.type);
+  if (e.key === " " && !(e.target as Element).closest?.("button, input, select, summary, a")) { e.preventDefault(); $("play").click(); return; }
   if (typing || !(e.ctrlKey || e.metaKey)) return;
   const key = e.key.toLowerCase();
   if (key === "z" || key === "y") { e.preventDefault(); $(key === "y" || e.shiftKey ? "redo" : "undo").click(); }

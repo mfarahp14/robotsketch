@@ -19,6 +19,7 @@ Browser app (run in `web/`):
 npm run dev
 npm run build                          # type-checks, then writes one self-contained dist/index.html
 npm test                               # needs python3: runs the exported Python
+npm run build && npm run test:browser   # clicks through the built app; needs Playwright with Chromium
 npx vitest run tests/ros.test.ts -t arm   # one file, filtered by test name
 ```
 
@@ -37,7 +38,7 @@ Independent of the Python package; `tests/fk-fixture.json` holds reference posit
 - **Weights and standing** (`stance.ts`): holding strength per joint, whether the base looks bolted down, and the space the robot takes up (for spawn height and camera). `urdf-edit.ts` is the one place that edits URDF text.
 - The vitest suite can't run ROS. After changing anything in `src/ros/`, run an exported workspace with `bash start.sh gazebo window:=false stay:=false` on ROS 2 Jazzy, and press Ctrl-C in a real terminal at least once.
 - **Session** (`session.ts`): owns the open robot, its 3D files, undo history, fixes and the saved copy, and never draws. Every edit goes through it, and it returns a `Change` that tells the view what to refresh. 3D files are kept per import, so undo finds the right ones. A change to what gets saved must still open older saves: `repair` fills gaps with defaults, so test that in `session.test.ts`.
-- **UI** (`main.ts`): draws the panel, plays the program and passes edits to the session; `follow()` applies the returned `Change`. Each change redraws the whole panel. Controls need stable ids because focus is restored by id.
+- **UI** (`main.ts`): four tabs, one per stage (robot, poses, program, export); draws the open one, plays the program and passes edits to the session. `follow()` applies the returned `Change`. Each change redraws the whole panel. Controls need stable ids because focus is restored by id. `session.tryOut` shows an edit while a slider is dragged, without an undo step.
 
 Snippets drive only joints with limits that don't mimic another; continuous (wheel) joints are shown but not driven.
 
