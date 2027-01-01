@@ -53,10 +53,13 @@ export function shownLimits(j: DrivenJoint): { min: number; max: number; step: n
 export const byName = (ctx: Context, name: unknown) => ctx.joints.find((j) => j.name === name);
 /** The numbers a joint can be at. Any at all, for one that isn't there: that is a problem of its own. */
 export const rangeOf = (j: DrivenJoint | undefined) => (j ? shownLimits(j) : { min: -Infinity, max: Infinity, step: 1, unit: "" });
+/** A number in this range as tidy as its size allows: whole degrees or centimetres, or finer if it's only a few of those wide. */
+export function tidyIn({ min, max, step }: { min: number; max: number; step: number }, v: number): number {
+  const rough = step * 10, k = max - min < rough * 10 ? 1 / step : 1 / rough, r = Math.round(v * k) / k;
+  return Math.abs(r) < step / 2 ? 0 : Math.min(max, Math.max(min, r));
+}
 /** A point part-way through a joint's range, as a tidy number. */
 export function partWay(j: DrivenJoint, fraction: number): number {
-  const { min, max, step } = shownLimits(j);
-  const k = j.type === "prismatic" ? 100 : 1;
-  const v = Math.round((min + (max - min) * fraction) * k) / k;
-  return Math.abs(v) < step / 2 ? 0 : Math.min(max, Math.max(min, v));
+  const range = shownLimits(j);
+  return tidyIn(range, range.min + (range.max - range.min) * fraction);
 }

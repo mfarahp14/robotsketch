@@ -8,7 +8,7 @@ import { goToPose } from "./go-to-pose";
 import { playSequence } from "./play-sequence";
 import { sweep } from "./sweep";
 import { wait } from "./wait";
-import type { Context, Snippet, Values } from "./types";
+import { type Context, type Snippet, type Values, tidyIn } from "./types";
 
 export * from "./types";
 export const SNIPPETS: Snippet[] = [goToPose, playSequence, moveJoint, sweep, pickAndPlace, scan, driveStraight, turnOnTheSpot, driveShape, wait];
@@ -30,8 +30,7 @@ export function answer(step: Step, key: string, value: Values[string], ctx: Cont
     const was = before.find((b) => b.key === f.key), v = step.values[f.key];
     if (f.kind !== "number" || was?.kind !== "number" || typeof v !== "number" || (f.min === was.min && f.max === was.max)) continue;
     const part = was.max > was.min && Number.isFinite(was.max - was.min) ? Math.min(1, Math.max(0, (v - was.min) / (was.max - was.min))) : 0.5;
-    const near = f.unit === "m" ? 0.01 : 1, there = f.min + (f.max - f.min) * part;
-    step.values[f.key] = Math.min(f.max, Math.max(f.min, Number((Math.round(there / near) * near).toFixed(2)))) || 0;
+    step.values[f.key] = tidyIn(f, f.min + (f.max - f.min) * part);
   }
 }
 

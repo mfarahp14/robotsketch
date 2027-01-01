@@ -34,6 +34,13 @@ describe("answers", () => {
   });
 });
 
+it("starts joints that only slide millimetres with a move you can see", () => {
+  const robot = parseUrdf(`<robot name="r"><link name="a"/><link name="b"/><joint name="kick" type="prismatic"><parent link="a"/><child link="b"/><limit lower="0" upper="0.006" velocity="1" effort="1"/></joint></robot>`);
+  const poses = starterPoses(robot), ctx = contextOf(robot, poses, new Map(), true), s = step("sweep", ctx);
+  expect(poses.reach.kick).toBeCloseTo(0.004, 9);
+  expect(s.values.start).not.toBe(s.values.end);
+});
+
 describe("picking up and putting down", () => {
   it("finds the gripper, and keeps it closed on the way", () => {
     const ctx = open("slide_gripper"), s = step("pick_and_place", ctx), moves = snippetById(s.snippet).plan(s.values, ctx), grip = s.values.joint as string;
