@@ -23,6 +23,12 @@ npm run build && npm run test:browser   # clicks through the built app; needs Pl
 npx vitest run tests/ros.test.ts -t arm   # one file, filtered by test name
 ```
 
+## Keeping the code healthy
+
+- After a large feature, or several changes to the same files, and before calling the work finished: run `/code-review` on what changed since the last review, then `/improve-codebase-architecture` on the parts that changed most. Fix what is clearly right and ask about the rest. Not after small fixes.
+- `PRODUCT.md` says who the app is for and which principles win when two ideas conflict.
+- GitHub runs the tests on every push (`.github/workflows/tests.yml`). It can't run Gazebo, so that stays a check by hand.
+
 ## Browser app (`web/`)
 
 Independent of the Python package; `tests/fk-fixture.json` holds reference positions computed with it.
