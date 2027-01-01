@@ -10,7 +10,7 @@ import { fromShown, tidyShown, unitOf } from "./robot";
 import { packageName, rosWorkspace } from "./ros/export";
 import { type Change, type Doc, Session, type Store } from "./session";
 import { type Field, SNIPPETS, type Step, type Values, shownLimits, snippetById } from "./snippets";
-import { standing } from "./stance";
+import { standing, twoLegged } from "./stance";
 import { Viewer } from "./viewer";
 
 // Draws the panel and passes on what people do. The session owns what's open; the player owns playing it.
@@ -109,7 +109,8 @@ function robotSection() {
       known && h("p", { className: "soft" }, `${known.maker ? `Made by ${known.maker}. ` : ""}Licence: ${known.licence}. `, h("a", { href: known.home, target: "_blank", rel: "noopener" }, "See the original files")),
       s.kind === "import" && session.robot.root !== "world" && h("label", { className: "check" }, h("input", {
         id: "fixed", type: "checkbox", checked: session.doc.fixed, onchange: (e: Event) => change((d) => { d.fixed = (e.target as HTMLInputElement).checked; }),
-      }), "Its base is bolted down"),
+      }), "Hold its base still"),
+      twoLegged(session.robot) && h("p", { className: "soft" }, session.doc.fixed ? "Nothing here keeps a two-legged robot balanced, so it hangs in the air, as in a lab." : "Nothing here keeps a two-legged robot balanced, so it will fall over in a simulator."),
       button("browse", `Browse ${real.length} real robots`, () => { browsing = true; toTop = true; render(); setTimeout(() => $("find").focus()); }),
       h("div", { className: "row" },
         button("open-files", "Import URDF", () => $("pick-files").click()), button("open-folder", "Import folder", () => $("pick-folder").click())),

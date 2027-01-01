@@ -5,96 +5,96 @@ Written by `npm run library`. 91 robots pass the app's import, check-up and ROS 
 | Robot | Joints | Size | Problems found | Still breaking after fixes | |
 |---|---|---|---|---|---|
 | a1 | 12 | 9.1 MB | weight, misfit, collision |  | stands |
-| ability_hand | 6 | 2.9 MB | twins, weight, collision |  | bolted |
-| aero_hand_open | 16 | 4.1 MB | effort, detailed |  | bolted |
+| ability_hand | 6 | 2.9 MB | twins, weight, collision |  | held |
+| aero_hand_open | 16 | 4.1 MB | effort, detailed |  | held |
 | aliengo | 8 | 6.3 MB | weight, misfit, collision, endless |  | stands |
-| allegro_hand | 16 | 1.6 MB | friction |  | bolted |
+| allegro_hand | 16 | 1.6 MB | friction |  | held |
 | anymal_b | 12 | 22.1 MB | weight |  | stands |
 | anymal_c | 12 | 8.3 MB | inertia, twins, weight, collision |  | stands |
 | anymal_d | 14 | 4.4 MB | weight, collision |  | stands |
-| atlas_drc | 30 | 0.8 MB | weight, heavy, collision |  | stands |
-| atlas_v4 | 30 | 7.0 MB | misfit, collision |  | stands |
+| atlas_drc | 30 | 0.8 MB | weight, heavy, collision |  | held |
+| atlas_v4 | 30 | 7.0 MB | misfit, collision, strength |  | held |
 | b1 | 12 | 39.7 MB | weight, misfit, collision, detailed |  | stands |
 | b2 | 12 | 20.5 MB | misfit |  | stands |
 | bambot | 12 | 32.5 MB | weight, twins, collision, detailed, endless |  | stands |
-| barrett_hand | 8 | 1.3 MB | effort, heavy, detailed |  | bolted |
-| baxter | 15 | 21.0 MB | twins, collision, detailed |  | bolted |
-| berkeley_humanoid | 12 | 27.2 MB | inertia, collision |  | stands |
-| big_yam | 8 | 13.5 MB | detailed |  | bolted |
-| bolt | 6 | 1.1 MB | weight, detailed |  | stands |
-| booster_t1 | 23 | 8.5 MB | twins, collision |  | stands |
-| double_pendulum | 2 | 0.7 MB | effort, detailed, endless |  | bolted |
-| ergocub | 57 | 24.6 MB | detailed |  | stands |
-| fanuc_m710ic | 6 | 0.2 MB | weight, effort |  | bolted |
+| barrett_hand | 8 | 1.3 MB | effort, heavy, detailed |  | held |
+| baxter | 15 | 21.0 MB | twins, collision, detailed |  | held |
+| berkeley_humanoid | 12 | 27.2 MB | inertia, collision |  | held |
+| big_yam | 8 | 13.5 MB | detailed, strength |  | held |
+| bolt | 6 | 1.1 MB | weight, detailed |  | held |
+| booster_t1 | 23 | 8.5 MB | twins, collision |  | held |
+| double_pendulum | 2 | 0.7 MB | effort, detailed, endless |  | held |
+| ergocub | 57 | 24.6 MB | detailed |  | held |
+| fanuc_m710ic | 6 | 0.2 MB | weight, effort |  | held |
 | fetch | 9 | 19.7 MB | inertia, detailed, endless |  | drives |
-| finger_edu | 3 | 0.5 MB | inertia, misfit |  | bolted |
-| g1 | 29 | 19.2 MB | misfit, collision, detailed |  | stands |
-| gen2 | 3 | 6.8 MB | detailed, endless |  | bolted |
-| ginger | 49 | 18.5 MB | inertia, detailed, endless |  | bolted |
+| finger_edu | 3 | 0.5 MB | inertia, misfit |  | held |
+| g1 | 29 | 19.2 MB | misfit, collision, detailed |  | held |
+| gen2 | 3 | 6.8 MB | detailed, endless |  | held |
+| ginger | 49 | 18.5 MB | inertia, detailed, endless |  | held |
 | go2 | 12 | 26.0 MB | weight |  | stands |
-| gr1 | 32 | 18.5 MB | misfit, heavy, collision |  | stands |
-| h1 | 19 | 33.1 MB | weight, collision |  | stands |
-| h1_2 | 39 | 39.4 MB | weight, collision, detailed |  | stands |
+| gr1 | 32 | 18.5 MB | misfit, heavy, collision |  | held |
+| h1 | 19 | 33.1 MB | weight, collision |  | held |
+| h1_2 | 39 | 39.4 MB | weight, collision, detailed |  | held |
 | hyq | 12 | 0.6 MB | inertia, collision, detailed |  | stands |
-| icub | 32 | 13.8 MB | misfit, detailed |  | stands |
-| iiwa14 | 7 | 6.6 MB | detailed |  | bolted |
-| iiwa7 | 7 | 12.6 MB | detailed |  | bolted |
-| jaxon | 37 | 38.3 MB | detailed, endless |  | stands |
-| jvrc | 34 | 2.0 MB |  |  | stands |
-| laikago | 12 | 2.1 MB |  |  | bolted |
-| leap_hand_v1 | 16 | 12.2 MB | detailed |  | bolted |
+| icub | 32 | 13.8 MB | misfit, detailed |  | held |
+| iiwa14 | 7 | 6.6 MB | detailed |  | held |
+| iiwa7 | 7 | 12.6 MB | detailed |  | held |
+| jaxon | 37 | 38.3 MB | detailed, endless |  | held |
+| jvrc | 34 | 2.0 MB | strength |  | held |
+| laikago | 12 | 2.1 MB |  |  | stands |
+| leap_hand_v1 | 16 | 12.2 MB | detailed |  | held |
 | mini_cheetah | 12 | 3.9 MB | inertia, detailed, endless |  | stands |
 | minitaur | 16 | 0.0 MB | twins, misfit, collision, endless |  | stands |
-| n1 | 23 | 18.9 MB | collision, detailed |  | stands |
-| oli | 31 | 18.0 MB | collision |  | stands |
-| omx_f | 6 | 5.7 MB | weight, collision, detailed |  | bolted |
-| omx_l | 6 | 4.6 MB | detailed |  | bolted |
-| omy_3m | 6 | 18.4 MB | weight, collision |  | bolted |
-| omy_f3m | 7 | 19.0 MB | weight, collision |  | bolted |
-| omy_l100 | 7 | 4.1 MB | detailed |  | bolted |
-| open_manipulator_x | 5 | 4.1 MB | weight, collision, detailed |  | bolted |
-| panda | 8 | 10.6 MB | misfit |  | bolted |
-| pepper | 17 | 11.0 MB | weight, collision, strength |  | bolted |
-| piper | 8 | 9.2 MB | detailed |  | bolted |
-| poppy_ergo_jr | 6 | 10.7 MB | weight, misfit, endless |  | bolted |
-| poppy_humanoid | 25 | 6.2 MB |  |  | stands |
-| poppy_torso | 13 | 3.5 MB |  |  | bolted |
-| pr2 | 16 | 1.3 MB | strength, misfit, heavy, endless | strength | bolted |
-| r2 | 56 | 21.3 MB | inertia, misfit, detailed |  | stands |
-| rhea | 4 | 18.1 MB | twins, collision, endless |  | stands |
-| robotiq_2f85 | 1 | 2.5 MB |  |  | bolted |
-| romeo | 37 | 10.7 MB | inertia, misfit, collision, detailed, tilt |  | stands |
+| n1 | 23 | 18.9 MB | collision, detailed |  | held |
+| oli | 31 | 18.0 MB | collision, strength |  | held |
+| omx_f | 6 | 5.7 MB | weight, collision, detailed |  | held |
+| omx_l | 6 | 4.6 MB | detailed |  | held |
+| omy_3m | 6 | 18.4 MB | weight, collision |  | held |
+| omy_f3m | 7 | 19.0 MB | weight, collision |  | held |
+| omy_l100 | 7 | 4.1 MB | detailed |  | held |
+| open_manipulator_x | 5 | 4.1 MB | weight, collision, detailed |  | held |
+| panda | 8 | 10.6 MB | misfit |  | held |
+| pepper | 17 | 11.0 MB | weight, collision, strength |  | held |
+| piper | 8 | 9.2 MB | detailed |  | held |
+| poppy_ergo_jr | 6 | 10.7 MB | weight, misfit, endless |  | held |
+| poppy_humanoid | 25 | 6.2 MB |  |  | held |
+| poppy_torso | 13 | 3.5 MB |  |  | held |
+| pr2 | 16 | 1.3 MB | strength, misfit, heavy, endless | strength | held |
+| r2 | 56 | 21.3 MB | inertia, misfit, detailed |  | held |
+| rhea | 4 | 18.1 MB | twins, collision, endless |  | held |
+| robotiq_2f85 | 1 | 2.5 MB |  |  | held |
+| romeo | 37 | 10.7 MB | inertia, misfit, collision, detailed, tilt |  | held |
 | rsk | 1 | 9.9 MB | misfit, collision, endless |  | stands |
-| sigmaban | 20 | 0.0 MB | inertia, misfit, endless |  | stands |
-| simple_humanoid | 29 | 0.0 MB | strength, misfit, heavy, collision | strength | stands |
-| so_arm100 | 6 | 3.0 MB | collision, detailed |  | bolted |
-| so_arm101 | 6 | 16.1 MB | detailed |  | bolted |
-| so_arm102 | 6 | 3.3 MB |  |  | bolted |
+| sigmaban | 20 | 0.0 MB | inertia, misfit, endless |  | held |
+| simple_humanoid | 29 | 0.0 MB | strength, misfit, heavy, collision | strength | held |
+| so_arm100 | 6 | 3.0 MB | collision, detailed |  | held |
+| so_arm101 | 6 | 16.1 MB | detailed |  | held |
+| so_arm102 | 6 | 3.3 MB |  |  | held |
 | solo | 12 | 1.6 MB | detailed |  | stands |
-| spryped | 8 | 0.3 MB | effort |  | stands |
-| talos | 32 | 7.0 MB | inertia, friction, collision, strength |  | stands |
+| spryped | 8 | 0.3 MB | effort |  | held |
+| talos | 32 | 7.0 MB | inertia, strength, friction, collision | strength | held |
 | trifinger_edu | 9 | 0.5 MB | inertia, misfit, collision |  | stands |
-| tron1_pf_tron1a | 6 | 18.0 MB | collision |  | stands |
-| tron1_pf_tron1b | 6 | 18.0 MB | collision |  | stands |
-| tron1_sf_tron1a | 8 | 19.5 MB | collision, detailed |  | stands |
-| tron1_sf_tron1b | 8 | 19.5 MB | collision, detailed |  | stands |
-| tron1_wf_tron1a | 6 | 20.1 MB | collision, endless |  | stands |
-| tron1_wf_tron1b | 6 | 20.1 MB | collision, endless |  | stands |
-| tron2_sf_tron2a | 10 | 27.2 MB | misfit, collision, detailed |  | stands |
-| tron2_wf_tron2a | 8 | 35.7 MB | misfit, collision, detailed, endless |  | stands |
-| upkie | 4 | 13.1 MB | inertia, endless |  | stands |
-| ur10 | 6 | 9.4 MB | weight |  | bolted |
-| ur3 | 6 | 8.9 MB | weight, detailed |  | bolted |
-| ur5 | 6 | 6.9 MB | weight, misfit |  | bolted |
+| tron1_pf_tron1a | 6 | 18.0 MB | collision |  | held |
+| tron1_pf_tron1b | 6 | 18.0 MB | collision |  | held |
+| tron1_sf_tron1a | 8 | 19.5 MB | collision, detailed |  | held |
+| tron1_sf_tron1b | 8 | 19.5 MB | collision, detailed |  | held |
+| tron1_wf_tron1a | 6 | 20.1 MB | collision, endless |  | held |
+| tron1_wf_tron1b | 6 | 20.1 MB | collision, endless |  | held |
+| tron2_sf_tron2a | 10 | 27.2 MB | misfit, collision, detailed |  | held |
+| tron2_wf_tron2a | 8 | 35.7 MB | misfit, collision, detailed, endless |  | held |
+| upkie | 4 | 13.1 MB | inertia, endless |  | held |
+| ur10 | 6 | 9.4 MB | weight |  | held |
+| ur3 | 6 | 8.9 MB | weight, detailed |  | held |
+| ur5 | 6 | 6.9 MB | weight, misfit |  | held |
 | wl_p311d | 16 | 27.2 MB | degrees, weight, collision |  | stands |
 | wl_p311e | 16 | 31.8 MB | degrees, weight, collision |  | stands |
-| xarm7 | 7 | 2.1 MB | detailed |  | bolted |
-| yam | 8 | 7.5 MB | strength, collision | strength | bolted |
-| yam_pro | 8 | 7.5 MB | strength, collision | strength | bolted |
-| yam_ultra_v1 | 8 | 32.9 MB | strength, collision | strength | bolted |
-| yam_ultra_v2 | 8 | 7.5 MB | strength, collision | strength | bolted |
-| yumi | 16 | 33.5 MB | misfit, detailed |  | bolted |
-| z1 | 6 | 15.1 MB | collision |  | bolted |
+| xarm7 | 7 | 2.1 MB | detailed |  | held |
+| yam | 8 | 7.5 MB | strength, collision | strength | held |
+| yam_pro | 8 | 7.5 MB | strength, collision | strength | held |
+| yam_ultra_v1 | 8 | 32.9 MB | strength, collision | strength | held |
+| yam_ultra_v2 | 8 | 7.5 MB | strength, collision | strength | held |
+| yumi | 16 | 33.5 MB | misfit, detailed |  | held |
+| z1 | 6 | 15.1 MB | collision |  | held |
 
 ## Left out
 

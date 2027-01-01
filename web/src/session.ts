@@ -22,7 +22,7 @@ export interface Doc {
   steps: Step[];
   repeat: boolean;
   speed: number;
-  /** Whether the base is bolted down. */
+  /** Whether the base is held still: bolted down, or hung up. */
   fixed: boolean;
 }
 /** What a change did, for the view to follow. */

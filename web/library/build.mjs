@@ -98,7 +98,8 @@ async function main() {
   function tryOut(r, { base, xml, assets }) {
     const s = new Session(null);
     const kind = KINDS.find((k) => r.tags.includes(k)) ?? "other";
-    const bolted = ["arm", "dual_arm", "end_effector"].includes(kind) && { fixed: true }; // whatever its shape suggests
+    // What it is says more than its shape does.
+    const bolted = ["arm", "dual_arm", "end_effector", "biped", "humanoid"].includes(kind) ? { fixed: true } : ["quadruped", "drone"].includes(kind) ? { fixed: false } : null;
     s.openUrdf(xml, assets, bolted || {});
     const found = s.findings.map((f) => f.id);
     if (s.missing.length) throw new Error(`${s.missing.length} of its 3D files can't be read: ${s.missing[0]}`);
@@ -113,7 +114,7 @@ async function main() {
       entry: {
         id: r.id, title: r.title, maker: r.maker, kind, licence: r.licence, ...(r.terms && { terms: r.terms }),
         home: `${r.url}/tree/${base.split("/").at(-2)}/${posix.dirname(r.urdf)}`, base, urdf: r.urdf, files: [...assets.keys()].sort(), bytes, joints: s.ctx.joints.length, ...bolted,
-      }, found, left, wheels: s.wheels ? "drives" : s.doc.fixed ? "bolted" : "stands",
+      }, found, left, wheels: s.wheels ? "drives" : s.doc.fixed ? "held" : "stands",
     };
   }
 

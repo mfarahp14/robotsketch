@@ -90,6 +90,16 @@ export function parseUrdf(xml: string): Robot {
     throw new Error("This is a Xacro template. Convert it first with: xacro robot.urdf.xacro > robot.urdf");
   }
 
+  // An empty link the robot floats away from is a way of saying that nothing holds it. ROS and Gazebo take it for an anchor.
+  for (const j of kids(top, "joint")) {
+    const from = kid(j, "parent")?.getAttribute("link"), anchor = kids(top, "link").find((l) => l.getAttribute("name") === from);
+    if (j.getAttribute("type") !== "floating" || !anchor || anchor.children.length) continue;
+    if (kids(top, "joint").some((o) => o !== j && ["parent", "child"].some((end) => kid(o, end)?.getAttribute("link") === from))) continue;
+    anchor.remove();
+    j.remove();
+    xml = new XMLSerializer().serializeToString(doc);
+  }
+
   const warnings: string[] = [];
   const colors = new Map<string, Shape["color"]>();
   const readColor = (mat: Element | undefined): Shape["color"] => {

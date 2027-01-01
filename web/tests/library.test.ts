@@ -5,7 +5,7 @@ import { KINDS, LIBRARY, download } from "../src/library";
 import { withNormals } from "../src/meshes";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { parseUrdf } from "../src/robot";
-import { looksFixed } from "../src/stance";
+import { looksFixed, twoLegged } from "../src/stance";
 
 describe("the library", () => {
   it("names every robot once, with a licence and an exact version", () => {
@@ -52,8 +52,8 @@ describe("real robots' habits", () => {
   });
   it("knows legs from arms", () => {
     const pair = (z: number) => parseUrdf(`<robot name="r">${["a", "b", "c", "d", "e"].map((n) => link(n)).join("")}${joint("l", "a", "b", fine, "0 0.1 0")}${joint("r", "a", "c", fine, "0 -0.1 0")}${joint("l2", "b", "d", fine, `0 0 ${z}`)}${joint("r2", "c", "e", fine, `0 0 ${z}`)}</robot>`);
-    expect(looksFixed(pair(-0.5))).toBe(false);
-    expect(looksFixed(pair(0.5))).toBe(true);
+    expect(twoLegged(parseUrdf(pair(-0.5).xml))).toBe(true);
+    expect(twoLegged(pair(0.5))).toBe(false);
     expect(PRESETS.map((p) => looksFixed(parseUrdf(p.urdf(defaultsOf(p)))))).toEqual([true, true, true, false]);
   });
   const fixed = (xml: string, id: string) => parseUrdf(checkUp(parseUrdf(xml), new Map()).find((f) => f.id === id)!.fix!.apply());
@@ -74,5 +74,10 @@ describe("real robots' habits", () => {
     const fix = (t: string) => new TextDecoder().decode(withNormals("a.OBJ", new TextEncoder().encode(t)));
     expect(fix("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2/7 -1")).toBe("v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0.00000 0.00000 1.00000\nf 1//1 2/7/1 -1//1");
     expect(fix("vn 0 0 1\nf 1 2 3")).toBe("vn 0 0 1\nf 1 2 3");
+  });
+  it("lets go of robots that float free from an empty link", () => {
+    const r = parseUrdf(`<robot name="r">${["world", "a", "b"].map((n) => link(n)).join("")}<joint name="f" type="floating"><parent link="world"/><child link="a"/></joint>${joint("j", "a", "b", fine)}</robot>`);
+    expect([r.root, r.links.length, r.warnings]).toEqual(["a", 2, []]);
+    expect(parseUrdf(r.xml).root).toBe("a");
   });
 });

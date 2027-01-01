@@ -54,16 +54,28 @@ export function motorFor({ hold, move }: Effort): number {
   return Math.ceil(v / step - 1e-9) * step;
 }
 
-/** A guess at whether the base is bolted down. Wheels on it, three or more limbs, or two that hang below it like legs mean it isn't. */
-export function looksFixed(robot: Robot): boolean {
+/** The joints between the base and each limb. */
+function limbsOf(robot: Robot): { limbs: Joint[]; base: Set<string> } {
   const base = new Set([robot.root]), limbs: Joint[] = [];
   for (const j of robot.joints) if (base.has(j.parent)) { if (j.type === "fixed") base.add(j.child); else limbs.push(j); }
-  if (limbs.length > 2 || limbs.filter((j) => j.type === "continuous").length > 1) return false;
+  return { limbs, base };
+}
+/** Whether it walks on two legs: exactly two limbs hang below the base. Nothing here keeps such a robot balanced. */
+export function twoLegged(robot: Robot): boolean {
+  const { limbs, base } = limbsOf(robot);
   const at = forwardKinematics(robot, rest(robot)), height = (link: string) => at.get(link)!.elements[14];
   const reach = (link: string): number[] => [height(link), ...robot.joints.filter((j) => j.parent === link).flatMap((j) => reach(j.child))];
   const bottom = Math.min(...[...base].map(height));
-  const legs = limbs.filter((j) => { const all = reach(j.child); return bottom - Math.min(...all) > 0.7 * (Math.max(...all, bottom) - Math.min(...all)) && bottom - Math.min(...all) > 0.02; });
-  return legs.length < 2;
+  return limbs.filter((j) => {
+    const all = reach(j.child), below = bottom - Math.min(...all);
+    return j.type !== "continuous" && below > 0.7 * (Math.max(...all, bottom) - Math.min(...all)) && below > 0.02;
+  }).length === 2;
+}
+/** A guess at whether the base should be held still. Wheels on it, or three or more limbs, mean it stands by itself.
+ *  Two-legged robots are held up, as they are in a lab, because they'd fall over. */
+export function looksFixed(robot: Robot): boolean {
+  const { limbs } = limbsOf(robot);
+  return limbs.filter((j) => j.type === "continuous").length < 2 && (limbs.length < 3 || twoLegged(robot));
 }
 /** The space the robot takes up in these positions, or at rest. Null if nothing about it can be measured. */
 export function spaceOf(robot: Robot, measures: Measures, q = rest(robot), links = robot.links): Box3 | null {

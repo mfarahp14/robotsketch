@@ -42,7 +42,7 @@ export function findWheels(robot: Robot, measures: Measures, fixed: boolean): Wh
   const rolling = found.filter((w) => w.low < floor + w.radius * 0.3);
   const steered = rolling.filter((w) => carrier(w.joint)), driving = rolling.filter((w) => !carrier(w.joint));
   if (!driving.length) return "None of its spinning joints look like wheels on the ground.";
-  if (fixed) return "Its base is bolted down, so it can't drive.";
+  if (fixed) return "Its base is held still, so it can't drive.";
   if (steered.some((w) => carrier(w.joint)!.type === "revolute")) return "It steers its wheels like a car, which these snippets can't do yet.";
   if (driving.some((w) => Math.abs(w.axis.y) < 0.95)) return "Its wheels don't roll along x, the direction ROS counts as forwards.";
   const middle = driving.reduce((sum, w) => sum + w.hub.y, 0) / driving.length;

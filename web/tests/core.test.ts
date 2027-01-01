@@ -148,7 +148,7 @@ describe("wheels", () => {
   });
   it.each([
     ["", false, "no wheels"],
-    [pair, true, "bolted"],
+    [pair, true, "held still"],
     [pair + `<link name="leg"/>` + J("knee", "l", "leg") + `<link name="leg2"/>` + J("knee2", "r", "leg2"), false, "look like wheels"],
     [wheel("l", 0, 0.2), false, "each side"],
     [wheel("f", 0.2, 0, { axis: "1 0 0", lie: "0 1.5707963268 0" }) + wheel("b", -0.2, 0, { axis: "1 0 0", lie: "0 1.5707963268 0" }), false, "forwards"],
