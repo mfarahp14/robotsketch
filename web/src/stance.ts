@@ -120,3 +120,6 @@ export function underFloor(robot: Robot, measures: Measures, height: number, q?:
   const { base } = limbsOf(robot);
   return (spaceOf(robot, measures, q, (l) => !base.has(l))?.min.z ?? 0) + height < -near;
 }
+/** How a session's robot, or a changed version of it, stands in the view. */
+export const standOf = (s: { robot: Robot; measures: Measures; doc: { fixed: boolean }; wheels: { centre: [number, number] } | null }, robot = s.robot) =>
+  ({ height: standing(robot, s.measures, s.doc.fixed), centre: s.wheels?.centre ?? [0, 0] as [number, number] });

@@ -8,7 +8,7 @@ import { PRESETS, type Preset, defaultsOf } from "./presets";
 import { contextOf, starterPoses, starterSteps, stepsUnderFloor } from "./project";
 import { type Robot, drivenJoints, fromShown, parseUrdf, tidyShown } from "./robot";
 import { type Context, type Poses, type Step, type Values, problems, snippetById } from "./snippets";
-import { looksFixed, standing } from "./stance";
+import { looksFixed } from "./stance";
 import type { Wheels } from "./wheels";
 import { type Measures, boundsOf } from "./solids";
 
@@ -211,8 +211,6 @@ export class Session {
   get wheels(): Wheels | null { return typeof this.ctx.wheels === "string" ? null : this.ctx.wheels; }
   /** Whether there is anything a program could move. */
   get canMove() { return this.ctx.joints.length > 0 || !!this.wheels; }
-  /** The height of the robot's origin above the floor. */
-  get height() { return standing(this.robot, this.measures, this.doc.fixed); }
 
   /** How far across the biggest part is. */
   private size(): number {
