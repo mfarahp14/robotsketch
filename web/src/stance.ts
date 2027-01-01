@@ -44,11 +44,11 @@ export function motorFor(hold: number): number {
   return Math.ceil(v / step - 1e-9) * step;
 }
 
-/** A guess at whether the base is bolted down: two or more wheels, or three or more limbs, mean it isn't. */
+/** A guess at whether the base is bolted down: two or more wheels on it, or three or more limbs, mean it isn't. */
 export function looksFixed(robot: Robot): boolean {
   const base = new Set([robot.root]), limbs: Joint[] = [];
   for (const j of robot.joints) if (base.has(j.parent)) { if (j.type === "fixed") base.add(j.child); else limbs.push(j); }
-  return robot.joints.filter((j) => j.type === "continuous").length < 2 && limbs.length < 3;
+  return limbs.filter((j) => j.type === "continuous").length < 2 && limbs.length < 3;
 }
 /** The space the robot takes up at rest, or null if nothing about it can be measured. */
 export function spaceOf(robot: Robot, measures: Measures): Box3 | null {
@@ -58,4 +58,9 @@ export function spaceOf(robot: Robot, measures: Measures): Box3 | null {
     if (box) all.union(box.applyMatrix4(at.get(l.name)!));
   }
   return all.isEmpty() ? null : all;
+}
+/** How far the robot's own origin sits above the floor: free robots stand on it, and bolted ones that reach below are raised. */
+export function standing(robot: Robot, measures: Measures, fixed: boolean): number {
+  const low = spaceOf(robot, measures)?.min.z ?? 0;
+  return robot.root === "world" ? 0 : fixed ? Math.max(0, -low) : -low;
 }

@@ -1,15 +1,21 @@
 import type { Move } from "../motion";
+import type { Wheels } from "../wheels";
 import { type DrivenJoint, toShown, unitOf } from "../robot";
 
 /** Saved poses, in degrees and metres. */
 export type Poses = Record<string, Record<string, number>>;
-export interface Context { joints: DrivenJoint[]; poses: Poses }
+export interface Context {
+  joints: DrivenJoint[];
+  poses: Poses;
+  /** The wheels it drives on, or why it has none. */
+  wheels: Wheels | string;
+}
 export type Values = Record<string, string | number | string[]>;
 
 /** One blank in a snippet. The form, the checks and the error messages all come from this. */
 export type Field = { key: string; label: string } & (
   | { kind: "joint" }
-  | { kind: "number"; min: number; max: number; step: number; unit: string }
+  | { kind: "number"; min: number; max: number; step: number; unit: string; whole?: boolean }
   | { kind: "pose" }
   | { kind: "poses" } // an ordered list
 );
@@ -31,8 +37,10 @@ export interface Snippet {
 
 export const needsJoint = (ctx: Context) => (ctx.joints.length ? null : "This robot has no joints with limits to move.");
 
+export const needsWheels = (ctx: Context) => (typeof ctx.wheels === "string" ? ctx.wheels : null);
+
 export const seconds = (label: string): Field => ({ key: "seconds", label, kind: "number", min: 0.1, max: 120, step: 0.1, unit: "s" });
-export const times = (label: string): Field => ({ key: "times", label, kind: "number", min: 1, max: 1000, step: 1, unit: "×" });
+export const times = (label: string): Field => ({ key: "times", label, kind: "number", min: 1, max: 1000, step: 1, unit: "×", whole: true });
 
 /** Shown limits, rounded inwards so a typed limit never lands just outside the real one. */
 export function shownLimits(j: DrivenJoint): { min: number; max: number; step: number; unit: string } {

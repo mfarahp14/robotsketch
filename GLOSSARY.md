@@ -10,6 +10,10 @@
 
 **Pose**: a saved, named position for the robot's joints.
 
+**Wheels**: the wheels a robot drives on, found from its shape. A robot without usable ones has a reason why not.
+
+**Place**: where a robot on wheels has got to on the floor, and which way it faces.
+
 **Motors**: what moves the exported robot: pretend ones that do exactly as told, or Gazebo's, which have weight, limited strength and contact.
 
 **Check-up**: the look over an imported robot for mistakes that would fail later. Each mistake is a **finding**, and may come with a **fix**.

@@ -19,17 +19,17 @@ const n = (v: number) => String(Number(v.toPrecision(9)));
 const xyz = (...v: number[]) => v.map(n).join(" ");
 const rad = (deg: number) => (deg * Math.PI) / 180;
 
-type Solid = { box: [number, number, number] } | { radius: number; length: number };
+type Solid = { box: [number, number, number] } | { radius: number; length: number } | { ball: number };
 
 /** A link with one visible shape; collision and estimated mass follow from it. */
-function link(name: string, solid: Solid, at: [number, number, number], color: string): string {
-  const geometry = "box" in solid ? `<box size="${xyz(...solid.box)}"/>` : `<cylinder radius="${n(solid.radius)}" length="${n(solid.length)}"/>`;
-  const { volume, spread } = solidOf("box" in solid ? { kind: "box", size: solid.box } : { kind: "cylinder", ...solid });
+function link(name: string, solid: Solid, at: [number, number, number], color: string, rpy = "0 0 0", looks = ""): string {
+  const geometry = "ball" in solid ? `<sphere radius="${n(solid.ball)}"/>` : "box" in solid ? `<box size="${xyz(...solid.box)}"/>` : `<cylinder radius="${n(solid.radius)}" length="${n(solid.length)}"/>`;
+  const { volume, spread } = solidOf("ball" in solid ? { kind: "sphere", radius: solid.ball } : "box" in solid ? { kind: "box", size: solid.box } : { kind: "cylinder", ...solid });
   const mass = DENSITY * volume, i = spread.map((s) => mass * s);
-  const origin = `<origin xyz="${xyz(...at)}" rpy="0 0 0"/>`;
+  const origin = `<origin xyz="${xyz(...at)}" rpy="${rpy}"/>`;
   return `
   <link name="${name}">
-    <visual>${origin}<geometry>${geometry}</geometry><material name="${name}_color"><color rgba="${color}"/></material></visual>
+    <visual>${origin}<geometry>${geometry}</geometry><material name="${name}_color"><color rgba="${color}"/></material></visual>${looks}
     <collision>${origin}<geometry>${geometry}</geometry></collision>
     <inertial>${origin}<mass value="${n(mass)}"/><inertia ixx="${n(i[0])}" ixy="0" ixz="0" iyy="${n(i[1])}" iyz="0" izz="${n(i[2])}"/></inertial>
   </link>`;
@@ -43,8 +43,10 @@ function joint(name: string, type: string, parent: string, child: string, at: [n
 const moves = (axis: string, lower: number, upper: number, speed: number) =>
   `<axis xyz="${axis}"/><limit lower="${n(lower)}" upper="${n(upper)}" velocity="${n(speed)}" effort="10"/>`;
 /** The empty "world" link fixes the base in place, which physics simulators need. Motors are sized to the robot. */
-function robot(name: string, body: string): string {
-  const xml = `<?xml version="1.0"?>\n<robot name="${name}">\n  <link name="world"/>${joint("world_to_base", "fixed", "world", "base_link", [0, 0, 0])}${body}\n</robot>\n`;
+const robot = (name: string, body: string) => free(name, `\n  <link name="world"/>${joint("world_to_base", "fixed", "world", "base_link", [0, 0, 0])}${body}`);
+/** A robot that isn't attached to anything. */
+function free(name: string, body: string): string {
+  const xml = `<?xml version="1.0"?>\n<robot name="${name}">${body}\n</robot>\n`;
   const hold = holdingEffort(parseUrdf(xml));
   return edit(xml, (x) => hold.forEach((v, joint) => x.child(x.joint(joint), "limit")!.setAttribute("effort", String(motorFor(v)))));
 }
@@ -102,6 +104,29 @@ export const PRESETS: Preset[] = [
       link("left_jaw", { box: [0.03, 0.015, 0.09] }, [0, 0, -0.045], DARK) +
       joint("grip_right", "prismatic", "carriage", "right_jaw", [0, -0.01, -0.05], moves("0 -1 0", 0, v.opening / 2, v.speed) + `<mimic joint="grip" multiplier="1" offset="0"/>`) +
       link("right_jaw", { box: [0.03, 0.015, 0.09] }, [0, 0, -0.045], DARK)),
+  },
+  {
+    id: "rover", title: "Rover", blurb: "Two driven wheels, a caster and a turning camera",
+    variables: [
+      metres("length", "Body length", 0.3, 0.15, 1.5), metres("width", "Body width", 0.2, 0.1, 1), metres("wheel", "Wheel radius", 0.05, 0.03, 0.3),
+      metres("mast", "Mast height", 0.12, 0.03, 1), { key: "speed", label: "Top speed", unit: "m/s", min: 0.05, max: 3, step: 0.05, value: 0.6 },
+    ],
+    urdf: (v) => {
+      // Level with the axle, which is nearer the back; a ball under the front holds it up.
+      const thick = 0.06, track = v.width + 0.04, ball = v.wheel * 0.4, front = v.length * 0.5 - ball - 0.01;
+      const wheel = (side: string, y: number) => joint(`${side}_wheel_turn`, "continuous", "base_link", `${side}_wheel`, [0, y, 0],
+        `<axis xyz="0 1 0"/><limit velocity="${n(v.speed / v.wheel)}" effort="${n(Math.max(2, 40 * v.wheel))}"/>`) +
+        link(`${side}_wheel`, { radius: v.wheel, length: 0.03 }, [0, 0, 0], DARK, "1.5707963267949 0 0",
+          `\n    <visual><geometry><box size="${xyz(v.wheel * 1.5, 0.034, v.wheel * 0.2)}"/></geometry><material name="spoke"><color rgba="${LIGHT}"/></material></visual>`); // so you can see it turn
+      return free("rover",
+        link("base_link", { box: [v.length, v.width, thick] }, [v.length * 0.15, 0, thick / 2 - ball * 0.2], ORANGE) +
+        wheel("left", track / 2) + wheel("right", -track / 2) +
+        joint("caster_mount", "fixed", "base_link", "caster", [front, 0, ball - v.wheel]) + link("caster", { ball }, [0, 0, 0], LIGHT) +
+        joint("mast_mount", "fixed", "base_link", "mast", [v.length * 0.3, 0, thick - ball * 0.2]) + link("mast", { radius: 0.012, length: v.mast }, [0, 0, v.mast / 2], DARK) +
+        joint("look", "revolute", "mast", "camera", [0, 0, v.mast], moves("0 0 1", rad(-150), rad(150), rad(180))) +
+        link("camera", { box: [0.05, 0.08, 0.04] }, [0.01, 0, 0.02], LIGHT) +
+        `\n  <gazebo reference="caster"><mu1>0.01</mu1><mu2>0.01</mu2></gazebo>`); // the ball slides instead of rolling
+    },
   },
 ];
 export const defaultsOf = (p: Preset) => Object.fromEntries(p.variables.map((v) => [v.key, v.value]));

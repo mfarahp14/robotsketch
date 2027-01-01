@@ -1,25 +1,26 @@
 import "./style.css";
 import type { Assets } from "./assets";
+import { $, attempt, button, count, h, icon, iconButton, notify, numberBox, picker } from "./dom";
 import { dropped, picked, readFiles, save, zip } from "./files";
-import { sample, totalTime } from "./motion";
+import { Player } from "./player";
 import { PRESETS, type Variable } from "./presets";
-import { type Positions, fromShown, restOf, tidyShown, unitOf } from "./robot";
+import { fromShown, tidyShown, unitOf } from "./robot";
 import { packageName, rosWorkspace } from "./ros/export";
 import { type Change, type Doc, Session, type Store } from "./session";
 import { type Field, SNIPPETS, type Step, type Values, shownLimits, snippetById } from "./snippets";
+import { standing } from "./stance";
 import { Viewer } from "./viewer";
 
-// The panel and the player. What's open, and what may be done to it, is the session's business.
+// Draws the panel and passes on what people do. The session owns what's open; the player owns playing it.
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 function browserStore(): Store | null { try { return localStorage; } catch { return null; } }
 
 const session = new Session(browserStore());
-let positions: Positions = {};
+const player = new Player(session);
 let choices: string[] = []; // URDFs to pick from, when a folder holds several
 let chosenFiles: Assets = new Map();
 let pointedAt = ""; // the finding whose parts stand out on the robot
-let playing = false, now = 0, lastFrame = 0;
+let lastFrame = 0;
 let viewer: Viewer | null = null;
 /** The stages of making a robot, in order. One shows at a time. */
 const TABS = [["robot", "Robot"], ["poses", "Poses"], ["program", "Program"], ["export", "Export"]] as const;
@@ -28,26 +29,18 @@ let tab: (typeof TABS)[number][0] = "robot";
 /** Brings the view in line with the session after a change to it. */
 function follow(change: Change | null): void {
   if (!change) return;
-  const { joints } = session.ctx, fresh = change.robot === "new";
-  now = fresh ? 0 : Math.min(now, totalTime(session.segments));
-  if (fresh || !session.segments.length) playing = false;
-  positions = Object.fromEntries(joints.map((j) => [j.name, fresh ? restOf(j) : Math.min(j.limit.upper, Math.max(j.limit.lower, positions[j.name] ?? 0))]));
-  if (change.robot === "same") viewer?.pose(positions);
-  else { viewer?.show(session.robot, session.assets, positions, fresh || change.resized); pointedAt = ""; }
+  const fresh = change.robot === "new";
+  player.follow(fresh);
+  if (change.robot !== "same") { viewer?.show(session.robot, session.assets, stand()); pointedAt = ""; }
+  showRobot();
+  viewer?.plan(player.path);
+  if (fresh || change.resized) viewer?.fit();
   if (change.note) notify(change.note);
   render();
 }
+const showRobot = () => viewer?.pose(player.positions, player.place);
+const stand = (robot = session.robot) => ({ height: standing(robot, session.measures, session.doc.fixed), centre: session.wheels?.centre ?? [0, 0] as [number, number] });
 const change = (edit: (d: Doc) => void) => follow(session.change(edit));
-let noticeTimer = 0;
-function notify(text: string): void {
-  $("notice").textContent = text;
-  clearTimeout(noticeTimer);
-  noticeTimer = window.setTimeout(() => { $("notice").textContent = ""; }, 7000);
-}
-/** Runs an action and shows its error, if any, in words. */
-async function attempt(action: () => unknown): Promise<void> {
-  try { await action(); } catch (e) { notify(e instanceof Error ? e.message : String(e)); }
-}
 
 // ---------- importing ----------
 
@@ -79,56 +72,16 @@ function openUrdf(path: string): void {
 
 // ---------- drawing the panel ----------
 
-type Child = Node | string | null | undefined | false;
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v as EventListener);
-    else if (k === "className" || k === "value" || k === "checked" || k === "disabled" || k === "multiple") (el as unknown as Record<string, unknown>)[k] = v;
-    else el.setAttribute(k, String(v));
-  }
-  el.append(...children.filter((c): c is Node | string => !!c));
-  return el;
-}
-const button = (id: string, text: string, onclick: () => unknown, props: Record<string, unknown> = {}) =>
-  h("button", { type: "button", id, onclick: () => attempt(onclick), ...props }, text);
-const ICONS = { up: "M8 13V3M3.5 7.5 8 3l4.5 4.5", down: "M8 3v10M3.5 8.5 8 13l4.5-4.5", close: "m4 4 8 8M12 4l-8 8", plus: "M8 3v10M3 8h10" };
-function icon(name: keyof typeof ICONS): Node {
-  const t = document.createElement("template");
-  t.innerHTML = `<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
-  return t.content.firstElementChild!;
-}
-const iconButton = (id: string, name: keyof typeof ICONS, label: string, onclick: () => unknown, props: Record<string, unknown> = {}) => {
-  const el = button(id, "", onclick, { "aria-label": label, title: label, ...props });
-  el.append(icon(name));
-  return el;
-};
-const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
-const showNumber = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
-
-function numberBox(id: string, value: unknown, range: { min: number; max: number; step: number }, set: (v: number) => void) {
-  return h("input", {
-    id, type: "number", step: "any", min: range.min, max: range.max, value: showNumber(value), inputmode: "text",
-    onchange: (e: Event) => { const t = (e.target as HTMLInputElement).value; attempt(() => set(t.trim() === "" ? NaN : Number(t))); },
-  });
-}
-function picker(id: string, options: string[], value: string, set: (v: string) => void) {
-  const el = h("select", { id, onchange: (e: Event) => attempt(() => set((e.target as HTMLSelectElement).value)) },
-    ...(options.includes(value) ? [] : [h("option", { value }, value ? `${value} (missing)` : "Choose…")]), ...options.map((o) => h("option", { value: o }, o)));
-  el.value = value;
-  return el;
-}
-
 function robotSection() {
   const s = session.doc.source;
   return h("section", {}, h("h2", {}, "What does your robot look like?"),
     h("div", { className: "stack gap" },
-      ...PRESETS.map((p) => h("button", {
+      h("div", { className: "pair stretch" }, ...PRESETS.map((p) => h("button", {
         type: "button", id: `preset-${p.id}`, className: "choice", "aria-pressed": s.kind === "preset" && s.id === p.id,
         onclick: () => { if (s.kind !== "preset" || s.id !== p.id) follow(session.openPreset(p.id)); },
-      }, h("b", {}, p.title), h("span", {}, p.blurb))),
+      }, h("b", {}, p.title), h("span", {}, p.blurb)))),
       s.kind === "import" && h("div", { className: "step now" }, h("b", {}, session.robot.name),
-        h("div", { className: "soft" }, `Imported: ${count(session.robot.links.length, "link")}, ${count(session.ctx.joints.length, "joint")} you can move`)),
+        h("div", { className: "soft" }, `Imported: ${count(session.robot.links.length, "link")}, ${count(session.ctx.joints.length, "joint")} you can move${session.wheels ? `, drives on ${session.wheels.left.length + session.wheels.right.length} wheels` : ""}`)),
       s.kind === "import" && session.robot.root !== "world" && h("label", { className: "check" }, h("input", {
         id: "fixed", type: "checkbox", checked: session.doc.fixed, onchange: (e: Event) => change((d) => { d.fixed = (e.target as HTMLInputElement).checked; }),
       }), "Its base is bolted down"),
@@ -184,9 +137,12 @@ function variableView(v: Variable, value: number, set: (x: number) => void) {
   const slider = h("input", {
     id: `var-slide-${v.key}`, type: "range", min: v.min, max: v.max, step: v.step, "aria-label": v.label,
     oninput: () => { // only the view changes until the slider is let go, so undo takes back the whole drag
-      stop();
+      player.stop();
+      transport();
       box.value = slider.value;
-      viewer?.show(session.tryOut((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = Number(slider.value); }), session.assets, positions, false);
+      const robot = session.tryOut((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = Number(slider.value); });
+      viewer?.show(robot, session.assets, stand(robot));
+      showRobot();
     },
     onchange: () => attempt(() => set(Number(slider.value))),
   });
@@ -201,24 +157,24 @@ function pointOut(control: HTMLElement, link: string): void {
 }
 
 function posesSection() {
-  if (!session.ctx.joints.length) return h("section", {}, h("h2", {}, "Poses"), h("p", {}, "This robot has no joints with limits, so there is nothing to pose yet."));
-  const shown = () => Object.fromEntries(session.ctx.joints.map((j) => [j.name, tidyShown(j, positions[j.name])]));
+  if (!session.ctx.joints.length) return h("section", {}, h("h2", {}, "Poses"), h("p", {}, "This robot has no joints with limits, so there is nothing to pose."));
+  const shown = () => Object.fromEntries(session.ctx.joints.map((j) => [j.name, tidyShown(j, player.positions[j.name])]));
   return h("section", {}, h("h2", {}, "Poses"), h("p", { className: "soft" }, "Move the joints by hand, then save the pose to use in your program."),
     h("div", { className: "stack" },
       ...session.ctx.joints.map((j, i) => {
         const { min, max, step } = shownLimits(j);
         const label = (v: number) => `${v} ${unitOf(j)}`;
-        const out = h("output", { id: `hand-out-${i}` }, label(tidyShown(j, positions[j.name])));
+        const out = h("output", { id: `hand-out-${i}` }, label(tidyShown(j, player.positions[j.name])));
         const slider = h("input", {
           id: `hand-${i}`, type: "range", min, max, step,
           oninput: (e: Event) => {
-            stop();
-            positions = { ...positions, [j.name]: fromShown(j, Number((e.target as HTMLInputElement).value)) };
-            out.textContent = label(tidyShown(j, positions[j.name]));
-            viewer?.pose(positions);
+            player.hold({ [j.name]: fromShown(j, Number((e.target as HTMLInputElement).value)) });
+            out.textContent = label(tidyShown(j, player.positions[j.name]));
+            showRobot();
+            transport();
           },
         });
-        slider.value = String(tidyShown(j, positions[j.name]));
+        slider.value = String(tidyShown(j, player.positions[j.name]));
         const row = h("label", { className: "slider" }, h("span", {}, j.name), out, slider);
         pointOut(row, j.child);
         return row;
@@ -239,9 +195,8 @@ function posesSection() {
         h("button", { type: "submit", id: "pose-save" }, "Save pose")),
       h("div", { className: "row" }, ...Object.entries(session.doc.poses).map(([name, pose], i) => h("span", { className: "chip" },
         button(`pose-${i}`, name, () => {
-          stop();
-          positions = Object.fromEntries(session.ctx.joints.map((j) => [j.name, fromShown(j, pose[j.name] ?? 0)]));
-          viewer?.pose(positions);
+          player.hold(Object.fromEntries(session.ctx.joints.map((j) => [j.name, fromShown(j, pose[j.name] ?? 0)])));
+          showRobot();
           render();
         }, { title: "Show this pose" }),
         iconButton(`pose-x-${i}`, "close", `Delete pose ${name}`, () => change((d) => { delete d.poses[name]; })))))));
@@ -263,6 +218,7 @@ function fieldView(step: Step, f: Field, set: (v: Values[string]) => void) {
 function programSection(found: string[][]) {
   const edit = (i: number, key: string, v: Values[string]) => change((d) => { d.steps[i].values[key] = v; });
   const swap = (i: number, k: number) => change((d) => { [d.steps[i], d.steps[k]] = [d.steps[k], d.steps[i]]; });
+  const unfit = SNIPPETS.filter((s) => s.unfit(session.ctx));
   const out = h("output", {}, `${Math.round(session.doc.speed * 100)}%`);
   const speed = h("input", {
     id: "speed", type: "range", min: 5, max: 100, step: 5,
@@ -284,16 +240,16 @@ function programSection(found: string[][]) {
           ...found[i].map((p) => h("p", { className: "bad" }, p)));
       }),
       h("h3", { className: "gap" }, "Add a snippet"),
-      ...SNIPPETS.map((s) => {
-        const unfit = s.unfit(session.ctx);
-        return h("button", {
-          type: "button", id: `add-${s.id}`, className: "choice", disabled: !!unfit,
-          onclick: () => change((d) => { d.steps.push({ id: Math.max(0, ...d.steps.map((x) => x.id)) + 1, snippet: s.id, values: s.defaults(session.ctx) }); }),
-        }, h("b", {}, icon("plus"), s.title), h("span", {}, unfit ?? s.blurb));
-      }),
+      ...SNIPPETS.filter((s) => !s.unfit(session.ctx)).map((s) => h("button", {
+        type: "button", id: `add-${s.id}`, className: "choice",
+        onclick: () => change((d) => { d.steps.push({ id: Math.max(0, ...d.steps.map((x) => x.id)) + 1, snippet: s.id, values: s.defaults(session.ctx) }); }),
+      }, h("b", {}, icon("plus"), s.title), h("span", {}, s.blurb))),
+      unfit.length > 0 && h("details", {}, h("summary", {}, `${count(unfit.length, "snippet")} this robot can't use`),
+        h("ul", {}, ...unfit.map((s) => h("li", {}, `${s.title}: ${s.unfit(session.ctx)}`)))),
       h("label", { className: "check" }, h("input", { id: "repeat", type: "checkbox", checked: session.doc.repeat, onchange: (e: Event) => change((d) => { d.repeat = (e.target as HTMLInputElement).checked; }) }), "Repeat until stopped"),
       h("label", { className: "slider" }, h("span", {}, "Top speed, as a share of each joint's limit"), out, speed),
-      h("p", { className: "soft" }, "Moves that would go faster than this take longer instead.")));
+      h("p", { className: "soft" }, "Moves that would go faster than this take longer instead."),
+      session.wheels?.skids && h("p", { className: "soft" }, "This robot skids to turn, so a real one turns less far than it does here.")));
 }
 
 function command(id: string, what: string, text: string) {
@@ -314,7 +270,7 @@ function exportSection(found: string[][]) {
     h("p", { className: "soft" }, "You get a project that builds and runs with one command, with pretend motors or in the Gazebo physics simulator. Needs ROS 2 Jazzy."),
     h("div", { className: "row" },
       button("export-ros", "Export ROS 2 project", () => save(`${pkg}.zip`, zip(rosWorkspace({ robot, assets, measures: session.measures, fixed: session.doc.fixed, poses: session.doc.poses, steps: session.doc.steps, repeat: session.doc.repeat, speed: session.doc.speed }))),
-        { className: "main", disabled: blocked || !session.ctx.joints.length }),
+        { className: "main", disabled: blocked || !session.canMove }),
       button("export-urdf", "Export URDF", () => save(`${robot.name.replace(/[^\w-]+/g, "_")}.urdf`, robot.xml))),
     session.findings.some((f) => f.level === "breaks") && h("p", { className: "bad" }, "The check-up found problems that will show up in Gazebo."),
     blocked && h("p", { className: "bad" }, "Fix the steps marked in red before exporting to ROS 2."),
@@ -394,7 +350,7 @@ function draw(): void {
 // ---------- playing ----------
 
 function transport(): void {
-  const total = totalTime(session.segments);
+  const { now, total, playing, step } = player;
   $<HTMLButtonElement>("play").textContent = playing ? "Pause" : "Play";
   $<HTMLButtonElement>("play").disabled = !session.segments.length;
   const time = $<HTMLInputElement>("time");
@@ -402,48 +358,43 @@ function transport(): void {
   time.value = String(now);
   time.disabled = !session.segments.length;
   $("clock").textContent = `${now.toFixed(1)} / ${total.toFixed(1)} s`;
-  const step = playing ? sample(session.segments, now)?.step : undefined;
-  const at = now > 0 ? sample(session.segments, now)?.step : undefined;
-  $("doing").textContent = at === undefined ? count(session.doc.steps.length, "step") : `${at + 1}. ${snippetById(session.doc.steps[at].snippet).title}`;
-  document.querySelectorAll("#panel .step[id^=step-]").forEach((el, i) => el.classList.toggle("now", i === step));
+  $("doing").textContent = step === null ? count(session.doc.steps.length, "step") : `${step + 1}. ${snippetById(session.doc.steps[step].snippet).title}`;
+  document.querySelectorAll("#panel .step[id^=step-]").forEach((el, i) => el.classList.toggle("now", playing && i === step));
 }
-function seek(t: number): void {
-  now = t;
-  const at = sample(session.segments, now);
-  if (!at) return;
-  positions = at.positions;
-  viewer?.pose(positions);
+/** Shows the moment the player is at. */
+function showMoment(): void {
+  showRobot();
   session.ctx.joints.forEach((j, i) => {
-    const slider = $<HTMLInputElement>(`hand-${i}`), v = tidyShown(j, positions[j.name]);
+    const slider = $<HTMLInputElement>(`hand-${i}`), v = tidyShown(j, player.positions[j.name]);
     if (slider) { slider.value = String(v); $(`hand-out-${i}`).textContent = `${v} ${unitOf(j)}`; }
   });
   transport();
 }
-function stop(): void { if (playing) { playing = false; transport(); } }
 function frame(ms: number): void {
-  if (!playing) return;
-  const total = totalTime(session.segments);
-  let t = now + Math.min(0.1, (ms - lastFrame) / 1000);
+  if (!player.playing) return;
+  const before = player.now;
+  player.advance(Math.min(0.1, (ms - lastFrame) / 1000));
   lastFrame = ms;
-  if (t >= total) {
-    if (session.loopFrom !== null) t = Math.min(total, session.loopFrom + (t - total));
-    else { t = total; playing = false; }
-  }
-  seek(t);
+  if (player.now < before) viewer?.plan(player.path); // went round again, from somewhere else
+  showMoment();
   requestAnimationFrame(frame);
 }
 
 // ---------- start ----------
 
 $("play").onclick = () => {
-  if (playing) return stop();
-  if (now >= totalTime(session.segments)) now = 0;
-  playing = true;
+  if (player.playing) { player.stop(); return transport(); }
+  player.play();
+  viewer?.plan(player.path);
   lastFrame = performance.now();
   requestAnimationFrame(frame);
   transport();
 };
-$("time").oninput = (e) => { playing = false; seek(Number((e.target as HTMLInputElement).value)); };
+$("time").oninput = (e) => {
+  player.seek(Number((e.target as HTMLInputElement).value));
+  viewer?.plan(player.path);
+  showMoment();
+};
 $("undo").onclick = () => attempt(() => follow(session.undo()));
 $("redo").onclick = () => attempt(() => follow(session.redo()));
 addEventListener("keydown", (e) => {

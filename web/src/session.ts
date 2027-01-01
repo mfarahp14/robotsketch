@@ -5,10 +5,11 @@ import { type Finding, checkUp, fixAll } from "./checkup";
 import { measureMeshes, meshNames } from "./meshes";
 import { type Segment, timeline, totalTime } from "./motion";
 import { PRESETS, type Preset, defaultsOf } from "./presets";
-import { starterPoses, starterSteps } from "./project";
+import { contextOf, starterPoses, starterSteps } from "./project";
 import { type Robot, drivenJoints, fromShown, parseUrdf, tidyShown } from "./robot";
 import { type Context, type Poses, type Step, type Values, problems, snippetById } from "./snippets";
-import { looksFixed } from "./stance";
+import { looksFixed, standing } from "./stance";
+import type { Wheels } from "./wheels";
 import { type Measures, boundsOf } from "./solids";
 
 /** Everything undo restores and the browser remembers. */
@@ -21,7 +22,7 @@ export interface Doc {
   steps: Step[];
   repeat: boolean;
   speed: number;
-  /** Whether the base is bolted down. Starting robots always are. */
+  /** Whether the base is bolted down. */
   fixed: boolean;
 }
 /** What a change did, for the view to follow. */
@@ -46,14 +47,15 @@ const identity = ({ source: s }: Doc) => (s.kind === "import" ? s.files : s.id);
 const presetSource = (id: string): Doc["source"] => ({ kind: "preset", id, vars: defaultsOf(presetById(id)) });
 
 /** The poses and steps any robot opens with. */
-function starter(robot: Robot): Pick<Doc, "poses" | "steps"> {
+function starter(robot: Robot, measures: Measures, fixed: boolean): Pick<Doc, "poses" | "steps"> {
   const poses = starterPoses(robot);
-  return { poses, steps: starterSteps({ joints: drivenJoints(robot), poses }) };
+  return { poses, steps: starterSteps(contextOf(robot, poses, measures, fixed)) };
 }
-function docFor(source: Doc["source"]): Doc {
+function docFor(source: Doc["source"], files: Assets = new Map()): Doc {
   const d: Doc = { source, poses: {}, steps: [], repeat: false, speed: 0.5, fixed: true };
   const robot = parseUrdf(urdfOf(d));
-  return Object.assign(d, starter(robot), { fixed: looksFixed(robot) });
+  d.fixed = looksFixed(robot);
+  return Object.assign(d, starter(robot, measureMeshes(robot, files), d.fixed));
 }
 
 export class Session {
@@ -119,7 +121,7 @@ export class Session {
   openUrdf(xml: string, files: Assets): Change {
     if (this.isOpen(xml) && this.missing.length) return this.addFiles(files);
     const id = Math.max(Date.now(), ...this.files.keys()) + 1;
-    const next = docFor({ kind: "import", xml, files: id });
+    const next = docFor({ kind: "import", xml, files: id }, files);
     this.files.set(id, files);
     return this.commit(next);
   }
@@ -133,6 +135,7 @@ export class Session {
     if (this.doc.source.kind !== "import") throw new Error("3D files can only be added to an imported robot.");
     this.files.set(this.doc.source.files, new Map([...this.assets, ...files]));
     this.inspect();
+    this.adopt(this.doc); // sizes that are known now may reveal wheels
     const n = this.missing.length;
     return { robot: "edited", resized: true, note: n ? `${n} 3D file${n > 1 ? "s are" : " is"} still missing.` : "All 3D files found." };
   }
@@ -146,9 +149,9 @@ export class Session {
     if (s.kind !== "import") throw new Error("The starting robots have nothing to fix.");
     next.source = { ...s, xml, original: s.original ?? s.xml };
     // An untouched starting program is made again. One someone has worked on is kept, and only brought within limits.
-    const untouched = JSON.stringify(starter(this.robot)) === JSON.stringify({ poses: next.poses, steps: next.steps });
+    const untouched = JSON.stringify(starter(this.robot, this.measures, next.fixed)) === JSON.stringify({ poses: next.poses, steps: next.steps });
     let moved = false;
-    if (untouched) Object.assign(next, starter(parseUrdf(xml)));
+    if (untouched) { const fixed = parseUrdf(xml); Object.assign(next, starter(fixed, measureMeshes(fixed, this.assets), next.fixed)); }
     else moved = fitToLimits(next, this.robot, this.ctx);
     const change = this.commit(next);
     const said = one ? one.done : `${found} found, ${this.findings.length} left. Undo brings the original back.`;
@@ -181,12 +184,14 @@ export class Session {
     const xml = urdfOf(next), isNew = !before || identity(before) !== identity(next);
     const edited = isNew || xml !== urdfOf(before);
     const robot = edited ? parseUrdf(xml) : this.robot;
-    const ctx = { joints: drivenJoints(robot), poses: next.poses };
+    const files = (next.source.kind === "import" && this.files.get(next.source.files)) || new Map();
+    const measures = edited ? measureMeshes(robot, files) : this.measures;
+    const ctx = contextOf(robot, next.poses, measures, next.fixed), wheels = typeof ctx.wheels === "string" ? null : ctx.wheels;
     const found = next.steps.map((s) => problems(s, ctx));
     const moves = found.some((p) => p.length) ? [] : next.steps.map((s) => snippetById(s.snippet).plan(s.values, ctx));
-    const once = timeline(robot, moves, next.speed);
+    const once = timeline(robot, moves, next.speed, wheels);
     // The first pass starts from rest and later ones from wherever the last ended, so they can differ.
-    const segments = next.repeat ? timeline(robot, [...moves, ...moves], next.speed).map((s) => ({ ...s, step: s.step % moves.length })) : once;
+    const segments = next.repeat ? timeline(robot, [...moves, ...moves], next.speed, wheels).map((s) => ({ ...s, step: s.step % moves.length })) : once;
     const loopFrom = next.repeat && once.length ? totalTime(once) : null;
     // Nothing above changes the session, so a robot that can't be used leaves it as it was.
     Object.assign(this, { doc: next, robot, ctx, problems: found, segments, loopFrom });
@@ -200,6 +205,12 @@ export class Session {
     this.missing = [...meshNames(this.robot)].filter((m) => !this.measures.has(m));
     this.findings = checkUp(this.robot, this.measures);
   }
+  get wheels(): Wheels | null { return typeof this.ctx.wheels === "string" ? null : this.ctx.wheels; }
+  /** Whether there is anything a program could move. */
+  get canMove() { return this.ctx.joints.length > 0 || !!this.wheels; }
+  /** The height of the robot's origin above the floor. */
+  get height() { return standing(this.robot, this.measures, this.doc.fixed); }
+
   /** How far across the biggest part is. */
   private size(): number {
     return Math.max(0, ...this.robot.links.map((l) => { const b = boundsOf(l.shapes, this.measures); return b ? b.min.distanceTo(b.max) : 0; }));
@@ -223,7 +234,7 @@ function fitToLimits(next: Doc, was: Robot, before: Context): boolean {
   }
   for (const step of next.steps) {
     const { fields } = snippetById(step.snippet), old = fields(before, step.values);
-    for (const f of fields({ joints, poses: next.poses }, step.values)) {
+    for (const f of fields({ ...before, joints, poses: next.poses }, step.values)) {
       const v = step.values[f.key], o = old.find((x) => x.key === f.key);
       if (f.kind !== "number" || o?.kind !== "number" || typeof v !== "number" || v < o.min || v > o.max) continue;
       const fitted = Math.min(f.max, Math.max(f.min, v));
@@ -251,12 +262,11 @@ function repair(saved: Partial<Doc> | null): { doc: Doc; note: string } {
   if (saved!.speed! > 0 && saved!.speed! <= 1) doc.speed = saved!.speed!;
   let dropped = 0;
   if (Array.isArray(saved!.steps)) {
-    const ctx = { joints: drivenJoints(parseUrdf(urdfOf(doc))), poses: doc.poses };
+    const ctx = contextOf(parseUrdf(urdfOf(doc)), doc.poses, new Map(), doc.fixed);
     const kind = (v: unknown) => (Array.isArray(v) ? "list" : typeof v);
     doc.steps = saved!.steps.flatMap((s, i) => {
       try {
         const snippet = snippetById(s.snippet);
-        if (snippet.unfit(ctx)) throw new Error("unfit");
         const values: Values = snippet.defaults(ctx);
         for (const k of Object.keys(values)) if (kind(s.values?.[k]) === kind(values[k])) values[k] = s.values[k];
         return [{ id: i + 1, snippet: s.snippet, values }];

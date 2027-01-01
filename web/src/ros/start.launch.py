@@ -1,6 +1,7 @@
 """Starts the robot, the 3D view and one program."""
 import os
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, RegisterEventHandler, Shutdown, TimerAction
@@ -21,10 +22,13 @@ def start(context):
     controllers = os.path.join(share, "config", "controllers.yaml")
     with open(os.path.join(share, "urdf", "robot.urdf"), encoding="utf-8") as f:
         urdf = motors.describe(f.read().replace(MOTORS["pretend"].driver, motors.driver), controllers)
+    with open(controllers, encoding="utf-8") as f:
+        setup = yaml.safe_load(f)["controller_manager"]["ros__parameters"]
+    names = [name for name, value in setup.items() if isinstance(value, dict)]
     clock = {"use_sim_time": motors.simulated_clock}
 
     spawner = Node(package="controller_manager", executable="spawner", output="screen", parameters=[clock],
-                   arguments=["joint_state_broadcaster", "joints_controller", "--param-file", controllers, "--controller-manager-timeout", "60"])
+                   arguments=[*names, "--param-file", controllers, "--controller-manager-timeout", "60"])
     program = Node(package=PACKAGE, executable=option["program"], output="screen", parameters=[clock])
 
     def controllers_ready(event, _):

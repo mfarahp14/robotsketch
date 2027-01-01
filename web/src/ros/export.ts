@@ -2,10 +2,11 @@
 // layout, one controller, one start command. Returns files only; zipping is the caller's job.
 import { Box3, Vector3 } from "three";
 import { type Assets, findAsset } from "../assets";
-import { spaceOf } from "../stance";
+import { spaceOf, standing } from "../stance";
+import { type Wheels, findWheels } from "../wheels";
 import type { Measures } from "../solids";
 import { edit, n } from "../urdf-edit";
-import { type DrivenJoint, type Robot, drivenJoints, restOf } from "../robot";
+import { type DrivenJoint, type Robot, drivenJoints, restOf, toShown } from "../robot";
 import { type Poses, SNIPPETS, type Step, snippetById } from "../snippets";
 import readmeTemplate from "./README.template.md?raw";
 import motionPy from "./motion.py?raw";
@@ -31,13 +32,14 @@ export function packageName(robotName: string): string {
 
 /** Strings, numbers and lists are written the same way in JSON, Python and YAML. */
 const lit = (v: unknown): string => (Array.isArray(v) ? `[${v.map(lit).join(", ")}]` : JSON.stringify(v));
+const round = (v: number) => Number(v.toFixed(6));
 const float = (v: number) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
 /** Old motor setups, for ROS or for Gazebo. Ours replaces them: two would claim the same joints. */
 const isOldMotors = (el: Element) => el.tagName === "ros2_control"
   || (el.tagName === "plugin" && /ros2?_control/.test(`${el.getAttribute("filename")} ${el.getAttribute("name")}`));
 
-export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "poses" | "steps" | "repeat" | "speed">, pkg: string):
+export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "poses" | "steps" | "repeat" | "speed">, pkg: string, wheels: Wheels | null):
   { xml: string; meshes: Map<string, Uint8Array>; root: string; height: number; view: View } {
   const meshes = new Map<string, Uint8Array>();
   const safe = (path: string) => path.replace(/[^\w./-]/g, "_");
@@ -55,22 +57,27 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
     for (const j of robot.joints) {
       const limit = x.child(x.joint(j.name), "limit");
       if (limit && j.limit) limit.setAttribute("velocity", String(j.limit.velocity));
+      // ROS's wheel controller expects every wheel to turn forwards the same way round.
+      if (wheels?.backwards.includes(j.name)) x.child(x.joint(j.name), "axis")?.setAttribute("xyz", j.axis.map((v) => n(-v || 0)).join(" "));
       if (limit && !limit.getAttribute("effort")) limit.setAttribute("effort", "10"); // required by ROS's URDF reader
     }
     // Simulators hold a link called "world" still. A base that reaches below its own origin is raised onto the ground.
     if (bolt) x.top.append(x.make("link", { name: "world" }), x.make("joint", { name: "world_to_base", type: "fixed" },
       x.make("parent", { link: "world" }), x.make("child", { link: robot.root }), x.make("origin", { xyz: `0 0 ${n(raised)}`, rpy: "0 0 0" })), "\n");
 
+    const rolls = new Set(wheels ? [...wheels.left, ...wheels.right] : []);
     const driven = new Map(drivenJoints(robot).map((j) => [j.name, j]));
     const moving = robot.joints.filter((j) => ["revolute", "continuous", "prismatic"].includes(j.type));
     x.top.append(x.make("ros2_control", { name: "motors", type: "system" },
-      x.make("hardware", {}, x.make("plugin", {}, "mock_components/GenericSystem")), // motors.py swaps this for Gazebo's
+      x.make("hardware", {}, x.make("plugin", {}, "mock_components/GenericSystem"), // motors.py swaps this for Gazebo's
+        ...(rolls.size ? [x.make("param", { name: "calculate_dynamics" }, "true")] : [])), // so pretend wheels turn
       ...moving.map((j) => {
         const d = driven.get(j.name);
         const source = j.mimic && driven.get(j.mimic.joint);
         const start = d ? restOf(d) : j.mimic ? j.mimic.offset + j.mimic.multiplier * (source ? restOf(source) : 0) : 0;
         const state = x.make("state_interface", { name: "position" }, x.make("param", { name: "initial_value" }, float(start)));
-        return x.make("joint", { name: j.name }, ...(d ? [x.make("command_interface", { name: "position" })] : []), state);
+        return x.make("joint", { name: j.name }, ...(d ? [x.make("command_interface", { name: "position" })] : rolls.has(j.name) ? [x.make("command_interface", { name: "velocity" })] : []),
+          state, ...(rolls.has(j.name) ? [x.make("state_interface", { name: "velocity" })] : []));
       })), "\n");
   });
   // Textures and material files are named inside the meshes, so they travel along.
@@ -120,14 +127,16 @@ poses:${body.length ? `\n${body.join("\n")}` : " {}"}
 `;
 }
 
-const controllersYaml = (joints: DrivenJoint[]) => `controller_manager:
+const controllersYaml = (joints: DrivenJoint[], wheels: Wheels | null, root: string) => `controller_manager:
   ros__parameters:
     update_rate: 100
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
-    joints_controller:
+${joints.length ? `    joints_controller:
       type: joint_trajectory_controller/JointTrajectoryController
-
+` : ""}${wheels ? `    wheels_controller:
+      type: diff_drive_controller/DiffDriveController
+` : ""}${joints.length ? `
 joints_controller:
   ros__parameters:
     joints: ${lit(joints.map((j) => j.name))}
@@ -138,11 +147,39 @@ joints_controller:
       goal_time: 2.0
       stopped_velocity_tolerance: 0.0
 ${joints.map((j) => `      ${lit(j.name)}: {goal: ${j.type === "prismatic" ? 0.01 : 0.03}}`).join("\n")}
-
+` : ""}${wheels ? `
+wheels_controller:
+  ros__parameters:
+    left_wheel_names: ${lit(wheels.left)}
+    right_wheel_names: ${lit(wheels.right)}
+    # In metres. If a real robot drives or turns too far or not far enough, measure these again.
+    wheel_radius: ${float(round(wheels.radius))}
+    wheel_separation: ${float(round(wheels.separation))}
+    base_frame_id: ${lit(root)}
+    odom_frame_id: odom
+    # The fastest it may go, in metres and radians per second.
+    linear.x.max_velocity: ${float(round(wheels.radius * wheels.speed))}
+    angular.z.max_velocity: ${float(round((2 * wheels.radius * wheels.speed) / wheels.separation))}
+` : ""}
 # Gazebo only: how firmly simulated motors follow their targets. The usual 0.1 lags by several degrees.
 gz_ros_control:
   ros__parameters:
     position_proportional_gain: 0.5
+`;
+
+/** Said in the README of robots that can be driven. */
+const drivingMd = `
+## Drive it yourself
+
+With the robot running, open a second terminal:
+
+    sudo apt install ros-jazzy-teleop-twist-keyboard
+    source /opt/ros/jazzy/setup.bash
+    ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true -r cmd_vel:=/wheels_controller/cmd_vel
+
+Keep that terminal selected and use the keys it lists. Other ROS tools can drive the robot through the same \`/wheels_controller/cmd_vel\`.
+
+The robot only knows how far its wheels have turned. If they slip or scrub, it ends up a little off without noticing, and that adds up over a long drive.
 `;
 
 const packageXml = (pkg: string) => `<?xml version="1.0"?>
@@ -153,8 +190,8 @@ const packageXml = (pkg: string) => `<?xml version="1.0"?>
   <maintainer email="you@example.com">You</maintainer>
   <license>MIT</license>
 
-${["ament_index_python", "control_msgs", "controller_manager", "gz_ros2_control", "hardware_interface", "joint_state_broadcaster", "joint_trajectory_controller",
-    "launch", "launch_ros", "python3-yaml", "rclpy", "robot_state_publisher", "ros_gz_bridge", "ros_gz_sim", "rviz2", "sensor_msgs", "trajectory_msgs"]
+${["ament_index_python", "control_msgs", "controller_manager", "diff_drive_controller", "geometry_msgs", "gz_ros2_control", "hardware_interface", "joint_state_broadcaster", "joint_trajectory_controller",
+    "launch", "launch_ros", "nav_msgs", "python3-yaml", "rclpy", "robot_state_publisher", "ros_gz_bridge", "ros_gz_sim", "rviz2", "sensor_msgs", "trajectory_msgs"]
     .map((d) => `  <exec_depend>${d}</exec_depend>`).join("\n")}
 
   <export><build_type>ament_python</build_type></export>
@@ -200,13 +237,20 @@ setup(
 export function rosWorkspace(p: Project): Map<string, string | Uint8Array> {
   const pkg = packageName(p.robot.name);
   const joints = drivenJoints(p.robot);
-  if (!joints.length) throw new Error("This robot has no joints with limits, so there is nothing for ROS to move.");
-  const { xml, meshes, root, height, view } = urdfForRos(p, pkg);
+  const found = findWheels(p.robot, p.measures, p.fixed), wheels = typeof found === "string" ? null : found;
+  if (!joints.length && !wheels) throw new Error("This robot has no wheels to drive on and no joints with limits, so there is nothing for ROS to move.");
+  const { xml, meshes, root, height, view } = urdfForRos(p, pkg, wheels);
   // Both views look at the robot from the front left and a little above, far enough back to see it move.
   const c = view.centre, away = Math.max(0.5, view.size * 1.6), yaw = 0.7, pitch = 0.35;
   const camera = [c.x + away * Math.cos(pitch) * Math.cos(yaw), c.y + away * Math.cos(pitch) * Math.sin(yaw), c.z + height + away * Math.sin(pitch), 0, pitch, yaw + Math.PI].map((v) => n(v)).join(" ");
-  const fill = (s: string) => s.replaceAll("__PACKAGE__", pkg).replaceAll("__ROOT__", () => lit(root))
-    .replaceAll("__HEIGHT__", n(height)).replaceAll("__CAMERA__", camera).replaceAll("__DISTANCE__", n(away)).replaceAll("__FOCUS__", `{X: ${n(c.x)}, Y: ${n(c.y)}, Z: ${n(c.z)}}`).replaceAll("__TITLE__", pkg).replaceAll("__EXAMPLE__", () => `${lit(joints[0].name)}: 0`);
+  const examples = [
+    ...(joints.length ? [[`robot.move_to({${lit(joints[0].name)}: ${restOf(joints[0]) ? float(round(toShown(joints[0], restOf(joints[0])))) : 0}}, seconds=2)`, "degrees and metres"], ["robot.where()", "where every joint is now"]] : []),
+    ...(wheels ? [["robot.drive(0.5, seconds=2)", "metres, minus for backwards"], ["robot.turn(90, seconds=2)", "degrees to the left, minus for right"]] : []),
+  ];
+  const fill = (s: string) => s.replaceAll("__PACKAGE__", pkg).replaceAll("__ROOT__", () => lit(root)).replaceAll("__STILL__", () => (wheels ? "odom" : lit(root)))
+    .replaceAll("__CELLS__", wheels ? "200" : "20").replaceAll("__FLOOR__", p.fixed ? "0" : n(-standing(p.robot, p.measures, false)))
+    .replaceAll("__DRIVING__", wheels ? drivingMd : "").replaceAll("__EXAMPLES__", () => examples.map(([code, says]) => `    ${code.padEnd(44)} # ${says}`).join("\n"))
+    .replaceAll("__HEIGHT__", n(height)).replaceAll("__CAMERA__", camera).replaceAll("__DISTANCE__", n(away)).replaceAll("__FOCUS__", `{X: ${n(c.x)}, Y: ${n(c.y)}, Z: ${n(c.z)}}`).replaceAll("__TITLE__", pkg);
   const ws = `${pkg}_ws`, src = `${ws}/src/${pkg}`, code = `${src}/${pkg}`;
   const files = new Map<string, string | Uint8Array>([
     [`${ws}/README.md`, fill(readmeTemplate)],
@@ -217,7 +261,7 @@ export function rosWorkspace(p: Project): Map<string, string | Uint8Array> {
     [`${src}/resource/${pkg}`, ""],
     [`${src}/urdf/robot.urdf`, xml],
     [`${src}/config/settings.yaml`, settingsYaml(p.poses, p.speed)],
-    [`${src}/config/controllers.yaml`, controllersYaml(joints)],
+    [`${src}/config/controllers.yaml`, controllersYaml(joints, wheels, p.robot.root)],
     [`${src}/config/gazebo.config`, fill(gazeboConfig)],
     [`${src}/config/view.rviz`, fill(viewRviz)],
     [`${src}/launch/start.launch.py`, fill(launchPy)],

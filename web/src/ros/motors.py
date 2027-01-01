@@ -76,7 +76,8 @@ class Gazebo:
 
 MOTORS = {"pretend": Pretend(), "gazebo": Gazebo()}
 ALWAYS = {
-    "joint_trajectory_controller": "ros2-controllers", "joint_state_broadcaster": "ros2-controllers", "controller_manager": "ros2-control",
+    "joint_trajectory_controller": "ros2-controllers", "joint_state_broadcaster": "ros2-controllers", "diff_drive_controller": "ros2-controllers",
+    "controller_manager": "ros2-control",
     "robot_state_publisher": "robot-state-publisher", "rviz2": "rviz2",
 }
 

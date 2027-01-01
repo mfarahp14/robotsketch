@@ -8,7 +8,11 @@ Visualization Manager:
       Name: Grid
       Enabled: true
       Cell Size: 0.1
-      Plane Cell Count: 20
+      Plane Cell Count: __CELLS__
+      Offset:
+        X: 0
+        Y: 0
+        Z: __FLOOR__
     - Class: rviz_default_plugins/RobotModel
       Name: Robot
       Enabled: true
@@ -20,7 +24,7 @@ Visualization Manager:
         Reliability Policy: Reliable
         History Policy: Keep Last
   Global Options:
-    Fixed Frame: __ROOT__
+    Fixed Frame: __STILL__
     Background Color: 48; 48; 52
   Tools:
     - Class: rviz_default_plugins/MoveCamera
@@ -28,6 +32,7 @@ Visualization Manager:
     Current:
       Class: rviz_default_plugins/Orbit
       Name: Current View
+      Target Frame: __ROOT__
       Distance: __DISTANCE__
       Pitch: 0.4
       Yaw: 0.8

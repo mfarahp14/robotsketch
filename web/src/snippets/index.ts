@@ -1,12 +1,13 @@
 // The snippets library. To add one: write a file like sweep.ts and list it here.
 // The form, checks, preview, Python export and tests all pick it up from this list.
+import { driveShape, driveStraight, turnOnTheSpot } from "./drive";
 import { goToPose } from "./go-to-pose";
 import { playSequence } from "./play-sequence";
 import { sweep } from "./sweep";
 import type { Context, Snippet, Values } from "./types";
 
 export * from "./types";
-export const SNIPPETS: Snippet[] = [goToPose, sweep, playSequence];
+export const SNIPPETS: Snippet[] = [goToPose, sweep, playSequence, driveStraight, turnOnTheSpot, driveShape];
 export const snippetById = (id: string): Snippet => {
   const s = SNIPPETS.find((x) => x.id === id);
   if (!s) throw new Error(`There's no snippet called "${id}".`);
@@ -33,8 +34,8 @@ export function problems(step: Step, ctx: Context): string[] {
     }
     if (f.kind === "number") {
       if (typeof v !== "number" || !Number.isFinite(v)) out.push(`${f.label}: enter a number.`);
-      else if (v < f.min || v > f.max) out.push(`${f.label}: ${v} is outside ${f.min} to ${f.max} ${f.unit}.`);
-      else if (f.key === "times" && !Number.isInteger(v)) out.push(`${f.label}: use a whole number.`);
+      else if (v < f.min || v > f.max) out.push(`${f.label}: ${v} is outside ${f.min} to ${f.max}${f.unit && ` ${f.unit}`}.`);
+      else if (f.whole && !Number.isInteger(v)) out.push(`${f.label}: use a whole number.`);
     }
   }
   return out;

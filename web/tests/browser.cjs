@@ -56,6 +56,7 @@ async function main() {
   check("an edit and the click that ends it both land", (await count("#pose-name")) === 1);
   await tab("robot");
   check("the edit was kept", (await page.inputValue("#var-upper")) === "0.5");
+  await page.locator("#var-slide-fore").scrollIntoViewIfNeeded();
   const slider = await page.locator("#var-slide-fore").boundingBox();
   await page.mouse.move(slider.x + slider.width * 0.1, slider.y + slider.height / 2); await page.mouse.down();
   for (const k of [0.3, 0.5, 0.7]) await page.mouse.move(slider.x + slider.width * k, slider.y + slider.height / 2);
@@ -82,6 +83,14 @@ async function main() {
   check("the project downloads", (await download("#export-ros")).name === "arm_robot.zip" && (await download("#export-urdf")).name === "arm.urdf");
   await tab("program"); await page.click("#s1-x"); await settle(); await page.click("#s2-x"); await settle();
   check("an empty program says so", (await count(".empty")) === 1);
+
+  // wheels
+  check("a bolted arm isn't offered driving", (await count("#add-drive")) === 0);
+  await tab("robot"); await page.click("#preset-rover"); await settle(); await tab("program");
+  check("a rover is, and starts with it", (await count("#add-drive")) === 1 && (await page.textContent("#step-0 h3")) === "1. Drive a shape");
+  await page.click("#play"); await page.waitForTimeout(500); await page.click("#play");
+  const rover = unzipSync((await tab("export"), await download("#export-ros")).data);
+  check("its project drives the wheels", Buffer.from(rover["rover_robot_ws/src/rover_robot/config/controllers.yaml"]).includes("DiffDriveController"));
 
   // importing
   await add(folder("two", { alsoHas: "other" }));

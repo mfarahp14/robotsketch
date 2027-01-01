@@ -58,3 +58,30 @@ def safe_duration(joints, start, targets, seconds, speed):
     """Seconds to use for a move: longer than asked if a joint would exceed its speed."""
     needed = [PEAK * abs(value - start[name]) / (joints[name].speed * speed) for name, value in targets.items()]
     return max([seconds, *needed])
+
+
+class Wheels:
+    """What the robot drives on, read from the wheel controller's settings. In metres and radians."""
+
+    def __init__(self, settings):
+        self.radius = float(settings["wheel_radius"])
+        self.separation = float(settings["wheel_separation"])
+        self.rim_speed = float(settings["linear.x.max_velocity"])  # metres per second
+
+
+def read_wheels(controllers):
+    """The wheels described in controllers.yaml, or None for a robot without any."""
+    found = controllers.get("wheels_controller")
+    return Wheels(found["ros__parameters"]) if found else None
+
+
+def drive_duration(wheels, distance, turn, seconds, speed):
+    """Seconds to use for driving (metres) or turning (radians): longer than asked if a wheel would exceed its speed."""
+    rim = abs(distance) + abs(turn) * wheels.separation / 2
+    return max(seconds, PEAK * rim / (wheels.rim_speed * speed))
+
+
+def smooth(part):
+    """How much of a move is done, and how fast it's going, this far through it (0 to 1)."""
+    u = min(1.0, max(0.0, part))
+    return u * u * (3 - 2 * u), 6 * u * (1 - u)

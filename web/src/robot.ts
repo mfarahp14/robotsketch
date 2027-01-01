@@ -22,6 +22,8 @@ export interface Joint {
   axis: Vec3;
   axisGiven: boolean;
   limit: { lower: number; upper: number; velocity: number; effort: number } | null; // radians or metres, per second; N·m or N
+  /** For joints that spin without limits: the fastest they go, in rad/s. */
+  topSpeed: number;
   mimic: { joint: string; multiplier: number; offset: number } | null;
 }
 export interface Robot {
@@ -37,6 +39,8 @@ export type Positions = Record<string, number>;
 
 /** Used when a URDF gives no usable speed limit: 1 rad/s or 0.1 m/s. */
 const FALLBACK_SPEED = { revolute: 1, prismatic: 0.1 } as const;
+/** The same for a wheel: about one turn a second. */
+const FALLBACK_SPIN = 6;
 
 const kids = (el: Element, tag: string) => [...el.children].filter((c) => c.tagName === tag);
 const kid = (el: Element | undefined, tag: string) => (el ? kids(el, tag)[0] : undefined);
@@ -72,7 +76,7 @@ export function parseUrdf(xml: string): Robot {
   }
   const top = doc.documentElement;
   if (top.tagName !== "robot") throw new Error("This isn't a URDF: it has no <robot> at the top.");
-  if ([...doc.getElementsByTagName("*")].some((e) => e.tagName.startsWith("xacro:"))) {
+  if ([...doc.getElementsByTagName("*")].some((e) => e.tagName.startsWith("xacro:") || [...e.attributes].some((x) => /\$[({]/.test(x.value)))) {
     throw new Error("This is a Xacro template. Convert it first with: xacro robot.urdf.xacro > robot.urdf");
   }
 
@@ -136,14 +140,12 @@ export function parseUrdf(xml: string): Robot {
         limit = { lower: num(lim.getAttribute("lower"), 0, where), upper: num(lim.getAttribute("upper"), 0, where), velocity, effort: num(lim.getAttribute("effort"), 0, where) };
         if (limit.upper <= limit.lower) warnings.push(`${where} has no room to move between its limits, so snippets can't use it.`);
       }
-    } else if (type === "continuous") {
-      warnings.push(`${where} spins without limits. It's shown, but these snippets only drive joints with limits.`);
     } else if (type === "floating" || type === "planar") {
       warnings.push(`${where} is a ${type} joint. It's shown fixed in place.`);
-    } else if (type !== "fixed") throw new Error(`${where} has an unknown type "${type}".`);
+    } else if (type !== "fixed" && type !== "continuous") throw new Error(`${where} has an unknown type "${type}".`);
     const mim = kid(el, "mimic");
     return {
-      name, type, limit,
+      name, type, limit, topSpeed: Math.max(0, num(lim?.getAttribute("velocity"), 0, where)) || FALLBACK_SPIN,
       parent: kid(el, "parent")?.getAttribute("link") ?? "",
       child: kid(el, "child")?.getAttribute("link") ?? "",
       pose: poseOf(kid(el, "origin"), where),

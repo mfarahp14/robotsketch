@@ -13,15 +13,14 @@ This builds the project, opens the 3D view and runs the program you made in the 
     bash start.sh gazebo
 
 The same program, in the Gazebo simulator. Here parts have weight, motors have limited strength and things can collide, so it shows problems that pretend motors hide. If a step fails, the last lines on screen say which one and why.
-
+__DRIVING__
 ## Write your own program
 
     bash start.sh mine          # or: bash start.sh gazebo mine
 
 The first time, this copies the browser program to `src/__PACKAGE__/__PACKAGE__/my_program.py`. Edit that file and run the command again.
 
-    robot.move_to({__EXAMPLE__}, seconds=2)   # degrees and metres
-    robot.where()                                # where every joint is now
+__EXAMPLES__
     robot.wait(1)
     robot.step("3. Wave")                        # names what comes next, for error messages
 

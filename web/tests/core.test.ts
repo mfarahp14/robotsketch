@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import { findAsset } from "../src/assets";
 import { safeDuration, sample, timeline } from "../src/motion";
 import { PRESETS, defaultsOf } from "../src/presets";
-import { starterPoses, starterSteps } from "../src/project";
+import { contextOf, starterPoses, starterSteps } from "../src/project";
 import { drivenJoints, forwardKinematics, fromShown, parseUrdf } from "../src/robot";
 import { SNIPPETS, problems, snippetById } from "../src/snippets";
+import { looksFixed } from "../src/stance";
+import { START, back, drive, findWheels, onwards, wheelTurns } from "../src/wheels";
 import fixture from "./fk-fixture.json";
 
 const urdf = (body: string) => `<robot name="t">${body}</robot>`;
@@ -50,6 +52,7 @@ describe("reading URDFs", () => {
     ["<robot", "isn't valid XML"],
     ["<sdf/>", "isn't a URDF"],
     [`<robot name="x" xmlns:xacro="http://x"><xacro:include filename="a"/></robot>`, "Xacro"],
+    [urdf(L("a", "b") + J("j", "a", "b", "fixed", `<origin xyz="$(optenv X 0 0 1)"/>`)), "Xacro"],
     [urdf(L("a", "b")), "separate pieces"],
     [urdf(L("a", "b") + J("j", "a", "b") + J("k", "b", "a")), "form a loop"],
     [urdf(L("r", "a", "b") + J("j", "a", "b") + J("k", "b", "a")), "form a loop"],
@@ -99,9 +102,9 @@ describe.each(PRESETS)("snippets on the $id preset", (preset) => {
   it.each(extremes)("work at any size %#", (vars) => {
     const robot = parseUrdf(preset.urdf(vars));
     expect(robot.warnings).toEqual([]);
-    const ctx = { joints: drivenJoints(robot), poses: starterPoses(robot) };
-    for (const s of SNIPPETS) expect(problems({ id: 1, snippet: s.id, values: s.defaults(ctx) }, ctx)).toEqual([]);
-    const segs = timeline(robot, starterSteps(ctx).map((s) => snippetById(s.snippet).plan(s.values, ctx)), 0.5);
+    const ctx = contextOf(robot, starterPoses(robot), new Map(), looksFixed(robot));
+    for (const s of SNIPPETS.filter((s) => !s.unfit(ctx))) expect(problems({ id: 1, snippet: s.id, values: s.defaults(ctx) }, ctx)).toEqual([]);
+    const segs = timeline(robot, starterSteps(ctx).map((s) => snippetById(s.snippet).plan(s.values, ctx)), 0.5, typeof ctx.wheels === "string" ? null : ctx.wheels);
     for (const seg of segs) for (const j of ctx.joints) {
       expect(seg.to[j.name]).toBeGreaterThanOrEqual(j.limit.lower - 1e-9);
       expect(seg.to[j.name]).toBeLessThanOrEqual(j.limit.upper + 1e-9);
@@ -109,7 +112,7 @@ describe.each(PRESETS)("snippets on the $id preset", (preset) => {
   });
   it("refuse answers the robot can't do", () => {
     const robot = parseUrdf(preset.urdf(defaultsOf(preset)));
-    const ctx = { joints: drivenJoints(robot), poses: starterPoses(robot) };
+    const ctx = contextOf(robot, starterPoses(robot), new Map(), looksFixed(robot));
     const sweep = snippetById("sweep").defaults(ctx);
     const check = (values: object) => problems({ id: 1, snippet: "sweep", values: { ...sweep, ...values } }, ctx).join();
     expect(check({ end: 9999 })).toContain("outside");
@@ -117,5 +120,56 @@ describe.each(PRESETS)("snippets on the $id preset", (preset) => {
     expect(check({ times: 1.5 })).toContain("whole number");
     expect(check({ joint: "nope" })).toContain("no joint");
     expect(problems({ id: 1, snippet: "play_sequence", values: { poses: ["gone"], seconds: 1, times: 1 } }, ctx).join()).toContain("no saved pose");
+  });
+});
+
+describe("wheels", () => {
+  const base = `<link name="base"><collision><geometry><box size="0.4 0.3 0.1"/></geometry></collision></link>`;
+  const wheel = (name: string, x: number, y: number, { axis = "0 1 0", r = 0.1, on = "base", lie = "1.5707963268 0 0" } = {}) =>
+    `<link name="${name}"><collision><origin rpy="${lie}"/><geometry><cylinder radius="${r}" length="0.03"/></geometry></collision></link>` +
+    J(`${name}_j`, on, name, "continuous", `<origin xyz="${x} ${y} 0"/><axis xyz="${axis}"/><limit velocity="5" effort="3"/>`);
+  const find = (body: string, fixed = false) => findWheels(parseUrdf(urdf(base + body)), new Map(), fixed);
+  const pair = wheel("l", 0, 0.2) + wheel("r", 0, -0.2);
+
+  it("finds a pair, and measures it", () => {
+    expect(find(pair)).toMatchObject({ left: ["l_j"], right: ["r_j"], backwards: [], speed: 5, skids: false });
+    const w = find(pair);
+    if (typeof w === "string") throw new Error(w);
+    expect(w.radius).toBeCloseTo(0.1);
+    expect(w.separation).toBeCloseTo(0.4);
+  });
+  it("copes with four wheels and wheels that turn the other way", () =>
+    expect(find(wheel("a", 0.2, 0.2) + wheel("b", 0.2, -0.2, { axis: "0 -1 0" }) + wheel("c", -0.2, 0.2) + wheel("d", -0.2, -0.2, { axis: "0 -1 0" })))
+      .toMatchObject({ left: ["a_j", "c_j"], right: ["b_j", "d_j"], backwards: ["b_j", "d_j"], skids: true }));
+  it("ignores things that spin in the air", () => expect(find(pair + wheel("fan", 0, 0.5, { r: 0.02 }))).toMatchObject({ left: ["l_j"] }));
+  it("leaves trailing casters alone", () => {
+    const swivel = `<link name="fork"/>` + J("swivel", "base", "fork", "continuous", `<origin xyz="0.2 0 0"/><axis xyz="0 0 1"/>`);
+    expect(find(pair + swivel + wheel("c", 0, 0.05, { on: "fork" }))).toMatchObject({ left: ["l_j"], right: ["r_j"] });
+  });
+  it.each([
+    ["", false, "no wheels"],
+    [pair, true, "bolted"],
+    [pair + `<link name="leg"/>` + J("knee", "l", "leg") + `<link name="leg2"/>` + J("knee2", "r", "leg2"), false, "look like wheels"],
+    [wheel("l", 0, 0.2), false, "each side"],
+    [wheel("f", 0.2, 0, { axis: "1 0 0", lie: "0 1.5707963268 0" }) + wheel("b", -0.2, 0, { axis: "1 0 0", lie: "0 1.5707963268 0" }), false, "forwards"],
+    [wheel("l", 0, 0.2) + wheel("r", 0, -0.2, { r: 0.12 }), false, "different sizes"],
+    [wheel("l", 0, 0.2, { axis: "0 0 1" }), false, "look like wheels"],
+    [pair + `<link name="k"/>` + J("steer", "base", "k", "revolute", `<origin xyz="0.3 0 0"/><axis xyz="0 0 1"/><limit lower="-1" upper="1" velocity="1" effort="1"/>`) + wheel("s", 0, 0.2, { on: "k" }), false, "like a car"],
+  ])("says why a robot can't drive %#", (body, fixed, why) => expect(find(body, fixed)).toContain(why));
+
+  it("rolls without slipping", () => {
+    const w = find(pair);
+    if (typeof w === "string") throw new Error(w);
+    expect(wheelTurns(w, 1, 0).l_j).toBeCloseTo(10);
+    expect(wheelTurns(w, 1, 0).r_j).toBeCloseTo(10);
+    expect(wheelTurns(w, 0, Math.PI).r_j).toBeCloseTo(Math.PI * 0.2 / 0.1);
+    expect(wheelTurns(w, 0, Math.PI).l_j).toBeCloseTo(-Math.PI * 0.2 / 0.1);
+  });
+  it("comes back to the start of a square, and can undo any journey", () => {
+    let p = START;
+    for (let i = 0; i < 4; i++) p = drive(drive(p, 1, 0), 0, Math.PI / 2);
+    expect(p.x).toBeCloseTo(0); expect(p.y).toBeCloseTo(0);
+    const arc = drive({ x: 1, y: 2, facing: 0.5 }, 2, 1.2), home = onwards(arc, back(arc));
+    expect(Math.hypot(home.x, home.y, home.facing)).toBeCloseTo(0);
   });
 });

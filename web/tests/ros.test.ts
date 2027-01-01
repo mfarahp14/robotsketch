@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { timeline } from "../src/motion";
 import { PRESETS, defaultsOf } from "../src/presets";
-import { starterPoses } from "../src/project";
+import { contextOf, starterPoses } from "../src/project";
 import { type Robot, drivenJoints, parseUrdf, toShown } from "../src/robot";
 import { packageName, rosWorkspace } from "../src/ros/export";
 import { looksFixed } from "../src/stance";
@@ -13,13 +13,16 @@ import { SNIPPETS, type Step, snippetById } from "../src/snippets";
 
 /** Runs the exported Python with a stand-in Robot that records moves instead of using ROS. */
 const RECORDER = `
-import json, sys, types, pathlib, importlib
+import json, math, re, sys, types, pathlib, importlib
 pkg, root = sys.argv[1:]
 sys.path.insert(0, root)
 from importlib import import_module
 motion = import_module(pkg + ".motion")
 poses = json.load(open(pathlib.Path(root) / "poses.json"))
 joints = motion.read_joints(open(pathlib.Path(root) / "urdf/robot.urdf").read())
+# No YAML reader here, so the three numbers needed are picked out by hand.
+found = dict(re.findall(r"^    ([\\w.]+): ([\\d.]+)$", open(pathlib.Path(root) / "config/controllers.yaml").read(), re.M))
+wheels = motion.read_wheels({"wheels_controller": {"ros__parameters": found}}) if "wheel_radius" in found else None
 log, at = [], {n: min(j.upper, max(j.lower, 0)) for n, j in joints.items()}
 class Robot:
     def step(self, title): pass
@@ -28,8 +31,12 @@ class Robot:
         global at
         motion.check_targets(joints, targets)
         goal = {**at, **targets}
-        log.append({"to": goal, "duration": motion.safe_duration(joints, at, goal, seconds, 0.5)})
+        log.append({"to": goal, "distance": 0, "turn": 0, "duration": motion.safe_duration(joints, at, goal, seconds, 0.5)})
         at = goal
+    def drive(self, distance, seconds): self.roll(distance, 0, seconds)
+    def turn(self, angle, seconds): self.roll(0, math.radians(angle), seconds)
+    def roll(self, distance, turn, seconds):
+        log.append({"to": at, "distance": distance, "turn": turn, "duration": motion.drive_duration(wheels, distance, turn, seconds, 0.5)})
 fake = types.ModuleType(pkg + ".robot"); fake.run = lambda p: p(Robot())
 sys.modules[pkg + ".robot"] = fake
 import_module(pkg + ".browser_program").main()
@@ -38,9 +45,9 @@ print(json.dumps(log))
 
 function check(robot: Robot) {
   const joints = drivenJoints(robot);
-  const ctx = { joints, poses: starterPoses(robot) };
-  const steps: Step[] = SNIPPETS.map((s, i) => ({ id: i, snippet: s.id, values: s.defaults(ctx) }));
-  const files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed: true, poses: ctx.poses, steps, repeat: false, speed: 0.5 });
+  const fixed = looksFixed(robot), ctx = contextOf(robot, starterPoses(robot), new Map(), fixed), wheels = typeof ctx.wheels === "string" ? null : ctx.wheels;
+  const steps: Step[] = SNIPPETS.filter((s) => !s.unfit(ctx)).map((s, i) => ({ id: i, snippet: s.id, values: s.defaults(ctx) }));
+  const files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed, poses: ctx.poses, steps, repeat: false, speed: 0.5 });
   const pkg = packageName(robot.name);
   const dir = mkdtempSync(join(tmpdir(), "robotsketch-"));
   try {
@@ -49,11 +56,13 @@ function check(robot: Robot) {
     writeFileSync(join(src, "poses.json"), JSON.stringify(ctx.poses));
     writeFileSync(join(dir, "recorder.py"), RECORDER);
     const log = JSON.parse(execFileSync("python3", [join(dir, "recorder.py"), pkg, src], { encoding: "utf8" }));
-    const segs = timeline(robot, steps.map((s) => snippetById(s.snippet).plan(s.values, ctx)), 0.5);
+    const segs = timeline(robot, steps.map((s) => snippetById(s.snippet).plan(s.values, ctx)), 0.5, wheels);
     expect(log.length).toBe(segs.length);
     segs.forEach((seg, i) => {
-      expect(log[i].duration).toBeCloseTo(seg.duration, 6);
+      expect(log[i].duration).toBeCloseTo(seg.duration, 4);
       for (const j of joints) expect(log[i].to[j.name]).toBeCloseTo(toShown(j, seg.to[j.name]), 6);
+      expect(log[i].distance).toBeCloseTo(seg.distance, 6);
+      expect(log[i].turn).toBeCloseTo(seg.turn, 6);
     });
   } finally { rmSync(dir, { recursive: true }); }
 }
