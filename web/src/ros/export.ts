@@ -2,7 +2,7 @@
 // layout, one controller, one start command. Returns files only; zipping is the caller's job.
 import { Box3, Vector3 } from "three";
 import { type Assets, findAsset } from "../assets";
-import { spaceOf, standing } from "../stance";
+import { limbsOf, spaceOf, standing } from "../stance";
 import { type Wheels, findWheels } from "../wheels";
 import { collidable } from "../meshes";
 import type { Measures } from "../solids";
@@ -52,6 +52,14 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
   const raised = fixed ? standing(robot, measures, true) : 0, height = fixed ? 0 : 0.01 - low;
   const xml = edit(robot.xml, (x) => {
     for (const el of [...x.all("ros2_control"), ...x.all("plugin")]) if (isOldMotors(el) || isOldPlugin(el)) el.remove();
+    const extras = [...x.top.children].filter((c) => c.tagName === "gazebo");
+    // Joints written only for a simulator tie parts together in ways the browser can't show, and may lock the ones it drives.
+    for (const g of extras) for (const el of [...g.children]) if (el.tagName === "joint") el.remove();
+    // Whatever a driving robot leans on besides its wheels slides, as casters do. Otherwise it drags like rubber.
+    if (wheels) for (const name of limbsOf(robot).base) {
+      const gripped = extras.some((g) => g.getAttribute("reference") === name && g.querySelector("mu1, mu"));
+      if (!gripped && robot.links.find((l) => l.name === name)!.collisions.length) x.top.append(x.make("gazebo", { reference: name }, x.make("mu1", {}, "0.01"), x.make("mu2", {}, "0.01")), "\n");
+    }
     // Gazebo ignores a size of zero and uses one of its own, which can be as big as the robot.
     for (const el of x.all("collision")) {
       const shape = el.querySelector("box, sphere, cylinder");

@@ -6,6 +6,7 @@ import { collidable } from "../src/meshes";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { parseUrdf } from "../src/robot";
 import { urdfForRos } from "../src/ros/export";
+import { findWheels } from "../src/wheels";
 import { looksFixed, twoLegged } from "../src/stance";
 
 describe("the library", () => {
@@ -88,6 +89,17 @@ describe("real robots' habits", () => {
     const { xml } = urdfForRos({ robot, assets: new Map(), measures: new Map(), fixed: true }, "r_robot", null);
     expect(xml).not.toContain("p3d");
     expect(xml).toContain("gz-sim-imu-system");
+  });
+  it("leaves out joints only a simulator would see", () => {
+    const robot = parseUrdf(`<robot name="r">${link("a")}<gazebo><joint name="screw" type="screw"><parent>a</parent><child>a</child></joint></gazebo></robot>`);
+    expect(urdfForRos({ robot, assets: new Map(), measures: new Map(), fixed: true }, "r_robot", null).xml).not.toContain("screw");
+  });
+  it("lets a driving robot slide on what it leans on, unless the file says how it grips", () => {
+    const rover = PRESETS.find((p) => p.id === "rover")!, robot = parseUrdf(rover.urdf(defaultsOf(rover))), measures = new Map(), wheels = findWheels(robot, measures, false);
+    if (typeof wheels === "string") throw new Error(wheels);
+    const grips = (w: typeof wheels | null) => [...urdfForRos({ robot, assets: new Map(), measures, fixed: false }, "r_robot", w).xml.matchAll(/<gazebo reference="(\w+)">/g)].map((m) => m[1]).sort();
+    expect(grips(wheels)).toEqual(["base_link", "caster", "mast"]);
+    expect(grips(null)).toEqual(["caster"]);
   });
   it("leaves out collision shapes of no size", () => {
     const shape = (r: string) => `<collision><geometry><sphere radius="${r}"/></geometry></collision>`;

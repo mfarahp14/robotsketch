@@ -61,6 +61,18 @@ async function main() {
   const dragged = await page.inputValue("#var-fore"); await page.click("#undo"); await settle();
   check("undo takes back everything done in one hold", Number(dragged) > 0.3 && (await page.inputValue("#var-fore")) === "0.25", dragged);
 
+  // A robot that grows taller stays in the picture: nothing but background along the top edge.
+  await hold("#var-fore-more", 2500);
+  const view = await page.locator("#view").boundingBox();
+  const strip = (await page.screenshot({ clip: { x: view.x + view.width / 3, y: view.y + 1, width: view.width / 3, height: 4 } })).toString("base64");
+  const bright = await page.evaluate(async (data) => {
+    const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode();
+    const c = new OffscreenCanvas(image.width, image.height).getContext("2d"); c.drawImage(image, 0, 0);
+    return Math.max(...c.getImageData(0, 0, image.width, image.height).data.filter((_, i) => i % 4 < 3));
+  }, strip);
+  check("the top of a tall robot stays in view", bright < 130, bright);
+  await page.click("#undo"); await settle();
+
   // poses
   await tab("poses");
   const box = await page.locator("#view canvas").boundingBox(), angles = () => page.locator(".dial input").evaluateAll((all) => all.map((x) => x.value).join());

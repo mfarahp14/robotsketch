@@ -112,7 +112,7 @@ export function standing(robot: Robot, measures: Measures, fixed: boolean): numb
   if (!fixed) return -low;
   const { base } = limbsOf(robot), foot = spaceOf(robot, measures, undefined, (l) => base.has(l))?.min.z ?? 0;
   const hangs = all && (twoLegged(robot) || foot - low > 0.3 * all.getSize(new Vector3()).length());
-  if (!hangs) return Math.max(0, -low);
+  if (!hangs) return Math.max(0, -low) + (foot - low > 1e-3 ? 0.02 : 0); // a moving part that touches the floor would stick to it
   return 0.05 - 1.1 * Math.min(0, low, ...spread(robot).map((q) => spaceOf(robot, measures, q)!.min.z)); // clear of the floor, not just touching
 }
 /** Whether any moving part would go through the floor here. Sizes are rounded up to boxes, so `near` misses don't count. */

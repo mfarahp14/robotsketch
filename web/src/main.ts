@@ -41,7 +41,7 @@ function follow(change: Change | null): void {
   if (change.robot !== "same") { viewer?.show(session.robot, session.assets, stand()); pointedAt = ""; }
   showRobot();
   viewer?.plan(player.path);
-  if (fresh || change.resized) viewer?.fit();
+  if (fresh || change.resized) viewer?.fit(fresh);
   if (change.note) notify(change.note);
   render();
 }
@@ -468,6 +468,7 @@ function frame(ms: number): void {
 
 // ---------- start ----------
 
+$("whole").onclick = () => viewer?.fit();
 $("play").onclick = () => {
   if (player.playing) { player.stop(); return transport(); }
   player.play();
@@ -505,6 +506,7 @@ addEventListener("drop", (e) => {
 });
 
 try { viewer = new Viewer($("view")); } catch {
+  $("whole").hidden = true;
   $("view").append(h("p", {}, "This browser can't show 3D graphics (WebGL). You can still build a program and export it."));
 }
 if (viewer) viewer.tapped = (link, point) => {

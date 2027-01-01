@@ -36,6 +36,10 @@ export class Viewer {
     this.scene.add(new THREE.HemisphereLight("#fff", "#6b6580", 1.5), key, fill, this.grid, this.path, this.body);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("change", () => this.draw());
+    let held = { far: 0, at: new THREE.Vector3() };
+    const far = () => this.camera.position.distanceTo(this.controls.target);
+    this.controls.addEventListener("start", () => { held = { far: far(), at: this.controls.target.clone() }; });
+    this.controls.addEventListener("end", () => { if (Math.abs(far() / held.far - 1) > 0.01 || held.at.distanceTo(this.controls.target) > held.far * 0.01) this.follows = false; });
     this.tapping();
     painting.arrived = () => this.draw();
     new ResizeObserver(() => this.resize()).observe(host);
@@ -102,7 +106,7 @@ export class Viewer {
     }
     for (const [name, m] of forwardKinematics(this.robot, positions)) this.links.get(name)!.matrix.copy(m);
     this.body.updateMatrixWorld(true);
-    this.draw();
+    if (this.follows && this.outgrown()) this.fit(); else this.draw();
   }
 
   /** Draws the way a robot with wheels will go. */
@@ -113,20 +117,35 @@ export class Viewer {
     this.draw();
   }
 
-  fit(): void {
+  /** Shows the whole robot, from where it's being looked at, or from the front for a new one. */
+  fit(fresh = false): void {
     const box = new THREE.Box3().setFromObject(this.body);
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1));
     const ball = box.getBoundingSphere(new THREE.Sphere());
     const narrow = Math.min(1, this.camera.aspect);
     const distance = (Math.max(ball.radius, 0.05) * 1.35) / (Math.sin((this.camera.fov * Math.PI) / 360) * narrow);
+    const from = fresh ? new THREE.Vector3(0.75, -1, 0.5) : this.camera.position.clone().sub(this.controls.target);
     // Robots in the wrong units can be 1000 times too big or small, and still need to be seen.
     this.camera.near = Math.min(0.005, distance / 100);
     this.camera.far = Math.max(500, distance * 20);
     this.camera.updateProjectionMatrix();
     this.controls.target.copy(ball.center);
-    this.camera.position.copy(ball.center).add(new THREE.Vector3(0.75, -1, 0.5).normalize().multiplyScalar(distance));
+    this.camera.position.copy(ball.center).add(from.normalize().multiplyScalar(distance));
     this.controls.update();
+    this.follows = true;
     this.draw();
+  }
+  /** Whether the view steps back when the robot outgrows it. Stops once someone zooms or slides the view themselves. */
+  private follows = true;
+  private outgrown(): boolean {
+    const box = new THREE.Box3().setFromObject(this.body), p = new THREE.Vector3();
+    if (box.isEmpty()) return false;
+    this.camera.updateMatrixWorld();
+    for (let i = 0; i < 8; i++) {
+      p.set(box[i & 1 ? "max" : "min"].x, box[i & 2 ? "max" : "min"].y, box[i & 4 ? "max" : "min"].z).project(this.camera);
+      if (Math.max(Math.abs(p.x), Math.abs(p.y)) > 1) return true;
+    }
+    return false;
   }
   /** A small picture of the robot alone, for the library's list. */
   portrait(width: number, height: number): string {

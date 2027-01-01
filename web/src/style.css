@@ -78,6 +78,7 @@ label.field { display: grid; gap: 4px; font-size: 14px; }
 .push { margin-right: auto; }
 [hidden] { display: none !important; }
 a { color: var(--accent); }
+#whole { position: absolute; top: 12px; left: 12px; background: #2c2937cc; color: #fff; border-color: #ffffff66; }
 #loading:not(:empty) { position: absolute; top: 16px; right: 16px; display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 16px; border-radius: 10px; background: #fff; font-variant-numeric: tabular-nums; }
 .empty { margin: 0; padding: 18px; border: 1px dashed #aaa6b5; border-radius: 10px; text-align: center; }
 .command { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; margin-top: 10px; padding: 10px 10px 10px 14px; border: 1px solid var(--line); border-radius: 10px; }

@@ -287,7 +287,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
   const noAxis = moving.filter((j) => !j.axisGiven);
   if (noAxis.length) found.push({
     id: "axis", level: "look", title: "Joints with no direction", ...aboutJoints(noAxis),
-    why: "The file doesn't say which way they move, so URDF assumes their own X direction. Try their sliders under Poses. If one moves the wrong way, its <axis> needs adding.",
+    why: "The file doesn't say which way they move, so URDF assumes their own X direction. Try them under Poses. If one moves the wrong way, its <axis> needs adding.",
   });
   const tilted = moving.filter((j) => { const off = tilt(j.axis); return off > 0.1 && off < 3; });
   if (tilted.length) found.push({
