@@ -127,14 +127,20 @@ describe("ROS export", () => {
 
   it("replaces an older Gazebo motor plugin", () => expect(exported(quad, false)("urdf/robot.urdf")).not.toContain("gazebo_ros2_control"));
 
-  it("keeps speed limits for the program and out of Gazebo, where a joint that touches one runs away", () => {
+  it("keeps joints off their limits in Gazebo, and tells them how fast to go", () => {
     const slide = `<robot name="q"><link name="a"/><link name="b"/><joint name="lift" type="prismatic"><parent link="a"/><child link="b"/><axis xyz="0 0 1"/>
       <limit lower="0" upper="0.3" velocity="0.013" effort="100"/></joint></robot>`, file = exported(slide, true), urdf = file("urdf/robot.urdf");
     expect(urdf).toContain('velocity="0.013"');
-    const code = `import sys\nkit = {"__name__": "motors"}\nexec(sys.argv[1], kit)\nprint(kit["Gazebo"]().describe(sys.argv[2], ""))\nprint(kit["Pretend"]().describe(sys.argv[2], ""))`;
+    const code = `import sys\nkit = {"__name__": "motors"}\nexec(sys.argv[1], kit)\nprint(kit["Gazebo"]().describe(sys.argv[2], ["a.yaml", "b.yaml"]))\nprint(kit["Pretend"]().describe(sys.argv[2], []))`;
     const [gazebo, pretend] = execFileSync("python3", ["-c", code, file("q_robot/motors.py"), urdf], { encoding: "utf8" }).split("</robot>");
     expect(gazebo).toContain('velocity="1000.0"');
+    expect(gazebo).toContain('lower="-0.05"');
+    expect(gazebo).toContain('<command_interface name="velocity"');
+    expect(gazebo).not.toContain('<command_interface name="position"');
+    expect(gazebo).toContain("<parameters>a.yaml</parameters><parameters>b.yaml</parameters>");
+    expect(file("config/gazebo.yaml")).toContain('"lift": {p: 10.0');
     expect(pretend).toContain('velocity="0.013"');
+    expect(pretend).toContain('<command_interface name="position"');
   });
 
   it("fills in every placeholder and writes Python and shell that parse", () => {

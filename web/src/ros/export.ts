@@ -194,12 +194,20 @@ wheels_controller:
     # The fastest it may go, in metres and radians per second.
     linear.x.max_velocity: ${float(round(wheels.radius * wheels.speed))}
     angular.z.max_velocity: ${float(round((2 * wheels.radius * wheels.speed) / wheels.separation))}
-` : ""}
-# Gazebo only: how firmly simulated motors follow their targets. The usual 0.1 lags by several degrees.
-gz_ros_control:
+` : ""}`;
+
+/** Gazebo's own position control brakes too late for a weak motor, which then swings around its target without end. */
+const gazeboYaml = (joints: DrivenJoint[]) => `# Gazebo only, on top of controllers.yaml. Joints are told how fast to go: the planned speed, plus a correction
+# of p times how far behind they are. A higher p follows more firmly, but makes weak motors overshoot.
+${joints.length ? `joints_controller:
   ros__parameters:
-    position_proportional_gain: 0.5
-`;
+    command_interfaces: ["velocity"]
+    state_interfaces: ["position", "velocity"]
+    gains:
+${joints.map((j) => `      ${lit(j.name)}: {p: 10.0, i: 0.0, d: 0.0, ff_velocity_scale: 1.0}`).join("\n")}
+` : `/**:
+  ros__parameters: {}
+`}`;
 
 /** Said in the README of robots that can be driven. */
 const drivingMd = `
@@ -296,6 +304,7 @@ export function rosWorkspace(p: Project): Map<string, string | Uint8Array> {
     [`${src}/urdf/robot.urdf`, xml],
     [`${src}/config/settings.yaml`, settingsYaml(p.poses, p.speed)],
     [`${src}/config/controllers.yaml`, controllersYaml(joints, wheels, p.robot.root)],
+    [`${src}/config/gazebo.yaml`, gazeboYaml(joints)],
     [`${src}/config/gazebo.config`, fill(gazeboConfig)],
     [`${src}/config/view.rviz`, fill(viewRviz)],
     [`${src}/launch/start.launch.py`, fill(launchPy)],

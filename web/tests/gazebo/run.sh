@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs exported projects in Gazebo, two at a time, and says how each went. Needs ROS 2 Jazzy ready in this shell.
+# Runs exported projects in Gazebo, two at a time (JOBS=3 for more), and says how each went. Needs ROS 2 Jazzy ready in this shell.
 # Usage, from web/:  bash tests/gazebo/run.sh arm rover fetch     (preset or library ids; none means all of them)
 # Prints: id, exit code (0 = the program finished), then followed / strayed / hardly moved. Finishing isn't enough:
 # a joint that strayed more than 0.1 rad or m, even for a moment, was not under control.
@@ -19,4 +19,4 @@ one() {
   [ $code = 0 ] || sed 's/^/    /' log/report.txt 2>/dev/null
 }
 export -f one
-n=0; for d in "$OUT"/*/; do n=$((n + 1)); echo "$(basename "$d") $((n % 90 + 1))"; done | xargs -P 2 -L 1 bash -c 'one $0 $1'
+n=0; for d in "$OUT"/*/; do n=$((n + 1)); echo "$(basename "$d") $((n % 90 + 1))"; done | xargs -P "${JOBS:-2}" -L 1 bash -c 'one $0 $1'

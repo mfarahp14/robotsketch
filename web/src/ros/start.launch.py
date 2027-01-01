@@ -19,16 +19,16 @@ def start(context):
     yes = lambda name: option[name] == "true"
     motors = MOTORS[option["motors"]]
     share = get_package_share_directory(PACKAGE)
-    controllers = os.path.join(share, "config", "controllers.yaml")
+    settings = [os.path.join(share, "config", name) for name in motors.settings]
     with open(os.path.join(share, "urdf", "robot.urdf"), encoding="utf-8") as f:
-        urdf = motors.describe(f.read().replace(MOTORS["pretend"].driver, motors.driver), controllers)
-    with open(controllers, encoding="utf-8") as f:
+        urdf = motors.describe(f.read().replace(MOTORS["pretend"].driver, motors.driver), settings)
+    with open(settings[0], encoding="utf-8") as f:
         setup = yaml.safe_load(f)["controller_manager"]["ros__parameters"]
     names = [name for name, value in setup.items() if isinstance(value, dict)]
     clock = {"use_sim_time": motors.simulated_clock}
 
     spawner = Node(package="controller_manager", executable="spawner", output="screen", parameters=[clock],
-                   arguments=[*names, "--param-file", controllers, "--controller-manager-timeout", "60"])
+                   arguments=[*names, *(a for file in settings for a in ("--param-file", file)), "--controller-manager-timeout", "60"])
     program = Node(package=PACKAGE, executable=option["program"], output="screen", parameters=[clock])
 
     def controllers_ready(event, _):
@@ -49,7 +49,7 @@ def start(context):
 
     return [
         Node(package="robot_state_publisher", executable="robot_state_publisher", parameters=[{"robot_description": urdf}, clock]),
-        *motors.start(controllers, yes("window")),
+        *motors.start(settings, yes("window")),
         spawner,
         *([Node(package="rviz2", executable="rviz2", arguments=["-d", os.path.join(share, "config", "view.rviz")], parameters=[clock])] if yes("rviz") else []),
         RegisterEventHandler(OnProcessExit(target_action=spawner, on_exit=controllers_ready)),

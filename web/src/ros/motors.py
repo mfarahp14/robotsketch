@@ -8,7 +8,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 PACKAGE = "__PACKAGE__"
-SLACK = {"revolute": 0.01, "prismatic": 0.0005}  # radians, metres
+SLACK = {"revolute": 0.1, "prismatic": 0.05}  # radians, metres
 UNLIMITED = 1000.0  # radians or metres per second
 START_HEIGHT = "__HEIGHT__"  # metres; puts a free-standing robot on the ground
 
@@ -18,14 +18,15 @@ class Pretend:
     title = "pretend motors"
     driver = "mock_components/GenericSystem"
     simulated_clock = False
+    settings = ["controllers.yaml"]
     needs = {"controller_manager": "ros2-control", "hardware_interface": "ros2-control"}
 
-    def describe(self, urdf, controllers):
+    def describe(self, urdf, settings):
         return urdf
 
-    def start(self, controllers, window):
+    def start(self, settings, window):
         from launch_ros.actions import Node
-        return [Node(package="controller_manager", executable="ros2_control_node", parameters=[controllers])]
+        return [Node(package="controller_manager", executable="ros2_control_node", parameters=settings)]
 
 
 class Gazebo:
@@ -33,28 +34,37 @@ class Gazebo:
     title = "Gazebo physics"
     driver = "gz_ros2_control/GazeboSimSystem"
     simulated_clock = True
+    settings = ["controllers.yaml", "gazebo.yaml"]  # the second adds to the first
     needs = {"gz_ros2_control": "gz-ros2-control", "ros_gz_sim": "ros-gz-sim", "ros_gz_bridge": "ros-gz-bridge"}
 
-    def describe(self, urdf, controllers):
+    def describe(self, urdf, settings):
         """Gazebo runs the motor controllers itself, so the robot has to bring them along."""
         robot = ET.fromstring(urdf)
-        # A light joint resting exactly on its limit can get stuck there, so the simulated limits are a hair wider.
-        # Programs still keep to the real ones.
+        # Gazebo's physics skips a joint's motor in any step where the joint is stopped by a limit, so limits are kept out
+        # of the way. Programs still keep to the real ones.
+        # Range: joints sag a little when the robot is put down, before the motors catch them. One that landed on its end
+        # stop stayed stuck there if its motor was less than about 1.5 times as strong as the load.
+        # Speed: a joint at its speed limit coasts on, whatever its motor says.
         for joint in robot.findall("joint"):
             limit, slack = joint.find("limit"), SLACK.get(joint.get("type"))
             if limit is not None and slack:
                 limit.set("lower", str(float(limit.get("lower", 0)) - slack))
                 limit.set("upper", str(float(limit.get("upper", 0)) + slack))
-            # A joint that touches its speed limit in Gazebo stops listening to its motor: it coasts on to the end of its
-            # range, or never lifts off. Programs plan their moves within the real limits, so Gazebo doesn't need them.
             if limit is not None:
                 limit.set("velocity", str(UNLIMITED))
+        # Joints are told how fast to go, not where to be: see config/gazebo.yaml.
+        for joint in robot.findall("ros2_control/joint"):
+            command = joint.find("command_interface[@name='position']")
+            if command is not None:
+                command.set("name", "velocity")
+                ET.SubElement(joint, "state_interface", name="velocity")
         holder = ET.SubElement(robot, "gazebo")
         plugin = ET.SubElement(holder, "plugin", filename="gz_ros2_control-system", name="gz_ros2_control::GazeboSimROS2ControlPlugin")
-        ET.SubElement(plugin, "parameters").text = controllers
+        for file in settings:
+            ET.SubElement(plugin, "parameters").text = file
         return ET.tostring(robot, encoding="unicode")
 
-    def start(self, controllers, window):
+    def start(self, settings, window):
         from ament_index_python.packages import get_package_share_directory
         from launch.actions import ExecuteProcess, LogInfo, Shutdown
         from launch_ros.actions import Node
@@ -81,7 +91,7 @@ class Gazebo:
         # and ros_gz_sim's own launch file can leave Gazebo running after everything else stops.
         return [
             gz("gazebo", simulator_closed, "-r", "-s", "empty.sdf"),
-            *([gz("gazebo_window", window_closed, "-g", "--gui-config", os.path.join(os.path.dirname(controllers), "gazebo.config"))] if window else []),
+            *([gz("gazebo_window", window_closed, "-g", "--gui-config", os.path.join(os.path.dirname(settings[0]), "gazebo.config"))] if window else []),
             Node(package="ros_gz_bridge", executable="parameter_bridge", arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]),
             Node(package="ros_gz_sim", executable="create", arguments=["-topic", "robot_description", "-name", PACKAGE, "-z", START_HEIGHT]),
         ]
