@@ -80,7 +80,7 @@ def preview(
 
     # Design sliders
     for i, sym in enumerate(chain.design_syms):
-        a = plt.axes([0.1, y0 - i * dy, 0.75, 0.03])
+        a = plt.axes((0.1, y0 - i * dy, 0.75, 0.03))
         sld = Slider(a, sym.name, design_range[0], design_range[1], valinit=design_map[sym])
         sliders_design.append((sym, sld))
 
@@ -91,14 +91,14 @@ def preview(
 
     q_start = y0 - len(chain.design_syms) * dy - 0.02
     for j, (sym, kind) in enumerate(zip(chain.q_syms, joint_kinds)):
-        a = plt.axes([0.1, q_start - j * dy, 0.75, 0.03])
+        a = plt.axes((0.1, q_start - j * dy, 0.75, 0.03))
         lo, hi = revolute_range if kind == "R" else prismatic_range
         sld = Slider(a, sym.name, lo, hi, valinit=q_map[sym])
         sliders_q.append((sym, sld))
         a.set_visible(show_q_by_default)
 
     # Toggle q sliders
-    cb_ax = plt.axes([0.87, 0.06, 0.1, 0.08])
+    cb_ax = plt.axes((0.87, 0.06, 0.1, 0.08))
     cb = CheckButtons(cb_ax, ["show q"], [show_q_by_default])
 
     def set_q_visible(vis: bool):

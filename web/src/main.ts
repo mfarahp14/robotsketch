@@ -308,7 +308,7 @@ function programSection(found: string[][]) {
   const unfit = SNIPPETS.filter((s) => s.unfit(session.ctx));
   const out = h("output", {}, `${Math.round(session.doc.speed * 100)}%`);
   const speed = h("input", {
-    id: "speed", type: "range", min: 5, max: 100, step: 5,
+    id: "speed", type: "range", min: 5, max: 100, step: 5, "aria-label": "Top speed, percent",
     oninput: (e: Event) => { out.textContent = `${(e.target as HTMLInputElement).value}%`; },
     onchange: (e: Event) => change((d) => { d.speed = Number((e.target as HTMLInputElement).value) / 100; }),
   });

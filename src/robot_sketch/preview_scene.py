@@ -54,6 +54,7 @@ class SceneComputer:
         if compiled is None:
             self.chain.fk_points(design_vals, {s: 0.0 for s in self.chain.q_syms}, include_ee=True)
             compiled = getattr(self.chain, "_compiled", None)
+        assert compiled is not None  # fk_points has just filled it in
 
         Tcur = np.eye(4, dtype=float)
 

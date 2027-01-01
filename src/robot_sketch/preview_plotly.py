@@ -419,7 +419,8 @@ def preview(
         compiled = chain._compiled  # type: ignore[attr-defined]
         if compiled is None:
             chain.fk_points(design_vals, {s: 0.0 for s in chain.q_syms}, include_ee=True)
-            compiled = chain._compiled  # type: ignore[assignment]
+            compiled = chain._compiled
+            assert compiled is not None  # fk_points has just filled it in
 
         Tcur = np.eye(4, dtype=float)
 

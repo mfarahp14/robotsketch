@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 pip install -e .            # package is robot-sketch, import name is robot_sketch (src layout)
 python examples/demo.py     # Dash preview at http://127.0.0.1:8050; blocks until interrupted
-hatch run types:check       # mypy over src/robot_sketch and tests (currently reports existing errors)
+hatch run types:check       # mypy over src/robot_sketch and tests
 hatch build                 # version comes from src/robot_sketch/__about__.py
 ```
 

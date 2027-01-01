@@ -307,7 +307,7 @@ class SerialChain:
                     sp.lambdify(self.design_syms, jd.at_base[1], "numpy"),
                     sp.lambdify(self.design_syms, jd.at_base[2], "numpy"),
                 ))
-            self._pee_func = (
+            self._pee_func: Optional[tuple] = (
                 sp.lambdify(self.design_syms, self._ee_home_base[0], "numpy"),
                 sp.lambdify(self.design_syms, self._ee_home_base[1], "numpy"),
                 sp.lambdify(self.design_syms, self._ee_home_base[2], "numpy"),
