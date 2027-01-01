@@ -1,6 +1,6 @@
 // A sensible starting program for any robot, so the tool opens with something moving.
 import { type Segment, sample } from "./motion";
-import { type Robot, drivenJoints, fromShown, restOf, tidyShown } from "./robot";
+import { type DrivenJoint, type Robot, drivenJoints, fromShown, restOf, tidyShown } from "./robot";
 import { type Context, type Poses, type Step, partWay, snippetById } from "./snippets";
 import type { Measures } from "./solids";
 import { standing, underFloor } from "./stance";
@@ -14,13 +14,23 @@ export function starterPoses(robot: Robot, measures: Measures = new Map(), fixed
   const joints = drivenJoints(robot);
   if (!joints.length) return {};
   const home = Object.fromEntries(joints.map((j) => [j.name, tidyShown(j, restOf(j))]));
-  // Most of the way through every joint's range looks lively, but on some robots that's in the floor. Then go less far.
-  const far = Object.fromEntries(joints.map((j) => [j.name, partWay(j, 0.7)]));
-  const toward = (part: number) => Object.fromEntries(joints.map((j) => [j.name, tidyShown(j, fromShown(j, home[j.name] + (far[j.name] - home[j.name]) * part))]));
-  const height = standing(robot, measures, fixed), parts = [1, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1];
-  const clear = (part: number) => !underFloor(robot, measures, height, Object.fromEntries(Object.entries(toward(part)).map(([k, v]) => [k, fromShown(joints.find((j) => j.name === k)!, v)])));
-  const reach = fixed ? parts.find((p) => parts.filter((q) => q <= p).every(clear)) ?? 1 : 1;
-  return { home, reach: reach === 1 ? far : toward(reach) };
+  /** Part of the way from home to a fraction of each joint's range. */
+  const toward = (j: DrivenJoint, fraction: number, part: number) => tidyShown(j, fromShown(j, home[j.name] + (partWay(j, fraction) - home[j.name]) * part));
+  // Most of the way through every joint's range looks lively. Robots on legs fall over if they do that, so they only bend a little.
+  const lively = Object.fromEntries(joints.map((j) => [j.name, fixed || robot.joints.length < 4 ? partWay(j, 0.7) : toward(j, 0.7, 0.25)]));
+  const height = standing(robot, measures, fixed), touches = fixed && underFloor(robot, measures, height, undefined, -0.01); // some rest right on it
+  const clear = (pose: Record<string, number>) => [0.2, 0.4, 0.6, 0.8, 1].every((part) =>
+    !underFloor(robot, measures, height, Object.fromEntries(joints.map((j) => [j.name, fromShown(j, home[j.name] + (pose[j.name] - home[j.name]) * part)])), touches ? 0.005 : -0.01));
+  if (!fixed || clear(lively)) return { home, reach: lively };
+  // On some robots that's in the floor. Then take the joints one at a time, each as far as it can go, one way or the other.
+  const reach = { ...home };
+  for (const j of joints) {
+    for (const [fraction, part] of [[0.7, 1], [0.3, 1], [0.7, 0.5], [0.3, 0.5], [0.7, 0.2], [0.3, 0.2]]) {
+      const there = { ...reach, [j.name]: toward(j, fraction, part) };
+      if (clear(there)) { reach[j.name] = there[j.name]; break; }
+    }
+  }
+  return { home, reach };
 }
 /** The steps in which part of the robot would go through the floor. Walking robots are left out: how they stand depends on balance. */
 export function stepsUnderFloor(robot: Robot, measures: Measures, fixed: boolean, segments: Segment[]): Set<number> {

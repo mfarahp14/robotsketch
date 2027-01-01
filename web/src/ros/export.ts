@@ -4,7 +4,7 @@ import { Box3, Vector3 } from "three";
 import { type Assets, findAsset } from "../assets";
 import { spaceOf, standing } from "../stance";
 import { type Wheels, findWheels } from "../wheels";
-import { withNormals } from "../meshes";
+import { collidable } from "../meshes";
 import type { Measures } from "../solids";
 import { edit, n } from "../urdf-edit";
 import { type DrivenJoint, type Robot, drivenJoints, restOf, toShown } from "../robot";
@@ -46,17 +46,25 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
   const safe = (path: string) => path.replace(/[^\w./-]/g, "_");
   const space = spaceOf(robot, measures) ?? new Box3(new Vector3(-0.5, -0.5, 0), new Vector3(0.5, 0.5, 1)), low = space.min.z;
   const bolt = fixed && !robot.links.some((l) => l.name === "world");
-  const raised = bolt ? standing(robot, measures, true) : 0, height = fixed ? 0 : 0.01 - low;
+  const raised = fixed ? standing(robot, measures, true) : 0, height = fixed ? 0 : 0.01 - low;
   const xml = edit(robot.xml, (x) => {
     for (const el of [...x.all("ros2_control"), ...x.all("plugin")]) if (isOldMotors(el)) el.remove();
     for (const el of x.all("mesh")) {
       const path = findAsset(assets, el.getAttribute("filename") ?? "");
       if (!path) continue;
-      el.setAttribute("filename", `package://${pkg}/meshes/${safe(path)}`);
-      meshes.set(safe(path), withNormals(path, assets.get(path)!));
+      const plain = el.parentElement?.parentElement?.tagName === "collision" && collidable(path, assets), name = plain ? `${safe(path)}.stl` : safe(path);
+      el.setAttribute("filename", `package://${pkg}/meshes/${name}`);
+      meshes.set(name, plain || assets.get(path)!);
     }
     for (const j of robot.joints) {
       const limit = x.child(x.joint(j.name), "limit");
+      // Some files write an endless joint as one with a huge range. Say what it is, so the program reads it the same way.
+      if (j.type === "continuous" && limit) { x.joint(j.name).setAttribute("type", "continuous"); limit.removeAttribute("lower"); limit.removeAttribute("upper"); }
+      // A robot that comes with its own anchor is raised by moving the joints that hold on to it.
+      if (!bolt && raised && j.parent === robot.root) {
+        const el = x.joint(j.name), at = x.child(el, "origin") ?? el.appendChild(x.make("origin", {})), { xyz: [ox, oy, oz] } = j.pose;
+        at.setAttribute("xyz", `${n(ox)} ${n(oy)} ${n(oz + raised)}`);
+      }
       if (limit && j.limit) limit.setAttribute("velocity", String(j.limit.velocity));
       // ROS's wheel controller expects every wheel to turn forwards the same way round.
       if (wheels?.backwards.includes(j.name)) x.child(x.joint(j.name), "axis")?.setAttribute("xyz", j.axis.map((v) => n(-v || 0)).join(" "));

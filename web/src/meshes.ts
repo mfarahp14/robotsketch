@@ -1,6 +1,7 @@
 // Reads 3D model files. Each file is read once, however many parts use it.
 import * as THREE from "three";
 import { ColladaLoader } from "three/addons/loaders/ColladaLoader.js";
+import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { type Assets, findAsset } from "./assets";
@@ -88,22 +89,16 @@ function measure(object: THREE.Object3D): Measure | null {
   return out;
 }
 
-/** Gives an OBJ file the surface directions it lacks. Gazebo ignores shapes without them, so the robot would fall through the floor. */
-export function withNormals(path: string, bytes: Uint8Array): Uint8Array {
-  if (!/\.obj$/i.test(path)) return bytes;
-  const lines = new TextDecoder().decode(bytes).split(/\r?\n/);
-  if (lines.some((l) => l.startsWith("vn "))) return bytes;
-  const points: THREE.Vector3[] = [], a = new THREE.Vector3(), b = new THREE.Vector3();
-  let normals = 0;
-  const out = lines.map((line) => {
-    const [kind, ...rest] = line.trim().split(/\s+/);
-    if (kind === "v") points.push(new THREE.Vector3(...rest.slice(0, 3).map(Number)));
-    if (kind !== "f" || rest.length < 3) return line;
-    const [p, q, r] = rest.map((c) => { const i = parseInt(c, 10); return points[i < 0 ? points.length + i : i - 1] ?? points[0]; });
-    const way = a.subVectors(q, p).cross(b.subVectors(r, p));
-    if (way.lengthSq() === 0) way.set(0, 0, 1);
-    normals++;
-    return `vn ${way.normalize().toArray().map((v) => v.toFixed(5)).join(" ")}\nf ${rest.map((c) => { const [v, t = ""] = c.split("/"); return `${v}/${t}/${normals}`; }).join(" ")}`;
-  });
-  return normals ? new TextEncoder().encode(out.join("\n")) : bytes;
+/** Gazebo ignores collision shapes that don't say which way their surfaces face, so the robot would fall through the floor.
+ *  Gives back the same shape as an STL, which always says, or null if the file is fine as it is. */
+export function collidable(path: string, assets: Assets): Uint8Array | null {
+  const text = () => new TextDecoder().decode(assets.get(path)!);
+  const silent = /\.obj$/i.test(path) ? !/^vn /m.test(text())
+    : /\.dae$/i.test(path) && ((t) => !/<vertices\b[^>]*>(?:(?!<\/vertices>)[\s\S])*semantic="NORMAL"/.test(t)
+      && [...t.matchAll(/<(triangles|polylist|polygons)\b[\s\S]*?<\/\1>/g)].some(([part]) => !part.includes('semantic="NORMAL"')))(text());
+  if (!silent) return null;
+  const shape = loadMesh(path, assets);
+  shape.updateMatrixWorld(true);
+  const stl = new STLExporter().parse(shape, { binary: true }) as DataView;
+  return new Uint8Array(stl.buffer, stl.byteOffset, stl.byteLength).slice();
 }

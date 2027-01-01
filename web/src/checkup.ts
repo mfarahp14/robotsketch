@@ -213,12 +213,19 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
     why: "Nothing says how far these may turn, so programs can't use them yet.",
     fix: {
       label: "Allow half a turn each way", done: "Limits added.", judgement: true, note: "Right for arms and legs. Leave it for wheels, rollers and propellers.",
-      apply: () => edit(robot.xml, (x) => endless.forEach((j) => {
-        const el = x.joint(j.name), limit = x.child(el, "limit") ?? el.appendChild(x.make("limit", { effort: "0" }));
-        el.setAttribute("type", "revolute");
-        for (const [k, v] of [["lower", "-3.14159"], ["upper", "3.14159"]]) limit.setAttribute(k, v);
-        if (!(Number(limit.getAttribute("velocity")) > 0)) limit.setAttribute("velocity", "1");
-      })),
+      apply() {
+        const limited = edit(robot.xml, (x) => endless.forEach((j) => {
+          const el = x.joint(j.name), limit = x.child(el, "limit") ?? el.appendChild(x.make("limit", { effort: "0" }));
+          el.setAttribute("type", "revolute");
+          for (const [k, v] of [["lower", "-3.14159"], ["upper", "3.14159"]]) limit.setAttribute(k, v);
+          if (!(Number(limit.getAttribute("velocity")) > 0)) limit.setAttribute("velocity", "1");
+        }));
+        const able = effortNeeded(parseUrdf(limited)); // it can be worked out now they have limits
+        return edit(limited, (x) => endless.forEach((j) => {
+          const limit = x.child(x.joint(j.name), "limit")!;
+          if (!(Number(limit.getAttribute("effort")) > 0)) limit.setAttribute("effort", n(motorFor(able.get(j.name)!)));
+        }));
+      },
     },
   });
   const needed = effortNeeded(robot), need = (j: Joint) => needed.get(j.name) ?? { hold: 0, move: 0 }, strong = (j: Joint) => motorFor(need(j));

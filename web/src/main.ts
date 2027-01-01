@@ -111,7 +111,7 @@ function robotSection() {
         id: "fixed", type: "checkbox", checked: session.doc.fixed, onchange: (e: Event) => change((d) => { d.fixed = (e.target as HTMLInputElement).checked; }),
       }), "Hold its base still"),
       twoLegged(session.robot) && h("p", { className: "soft" }, session.doc.fixed ? "Nothing here keeps a two-legged robot balanced, so it hangs in the air, as in a lab." : "Nothing here keeps a two-legged robot balanced, so it will fall over in a simulator."),
-      button("browse", `Browse ${real.length} real robots`, () => { browsing = true; toTop = true; render(); setTimeout(() => $("find").focus()); }),
+      button("browse", `Browse ${real.length} real robots`, () => { browsing = true; toTop = true; render(); if (matchMedia?.("(pointer: fine)").matches) setTimeout(() => $("find").focus()); /* on a phone that would open the keyboard */ }),
       h("div", { className: "row" },
         button("open-files", "Import URDF", () => $("pick-files").click()), button("open-folder", "Import folder", () => $("pick-folder").click())),
       h("p", { className: "soft" }, "If the robot uses 3D model files, import its whole folder or a zip."),

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { findAsset } from "../src/assets";
 import { checkUp } from "../src/checkup";
 import { KINDS, LIBRARY, download } from "../src/library";
-import { withNormals } from "../src/meshes";
+import { collidable } from "../src/meshes";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { parseUrdf } from "../src/robot";
 import { looksFixed, twoLegged } from "../src/stance";
@@ -70,10 +70,12 @@ describe("real robots' habits", () => {
     expect(r.links.map((l) => l.name)).toEqual(["a", "b", "b_joint"]);
     expect(r.xml).toContain('<transmission name="t"><joint name="b_joint_"/>');
   });
-  it("gives 3D files the surface directions Gazebo insists on", () => {
-    const fix = (t: string) => new TextDecoder().decode(withNormals("a.OBJ", new TextEncoder().encode(t)));
-    expect(fix("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2/7 -1")).toBe("v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0.00000 0.00000 1.00000\nf 1//1 2/7/1 -1//1");
-    expect(fix("vn 0 0 1\nf 1 2 3")).toBe("vn 0 0 1\nf 1 2 3");
+  it("writes collision files again if Gazebo would ignore them", () => {
+    const tri = "v 0 0 0\nv 1 0 0\nv 0 1 0\n", files = new Map([["a.OBJ", tri + "f 1 2 3"], ["b.obj", `${tri}vn 0 0 1\nf 1//1 2//1 3//1`]].map(([k, v]) => [k, new TextEncoder().encode(v)]));
+    expect(collidable("b.obj", files)).toBeNull();
+    const stl = new DataView(collidable("a.OBJ", files)!.buffer);
+    expect(stl.getUint32(80, true)).toBe(1); // one triangle,
+    expect([0, 4, 8].map((k) => stl.getFloat32(84 + k, true))).toEqual([0, 0, 1]); // facing up
   });
   it("lets go of robots that float free from an empty link", () => {
     const r = parseUrdf(`<robot name="r">${["world", "a", "b"].map((n) => link(n)).join("")}<joint name="f" type="floating"><parent link="world"/><child link="a"/></joint>${joint("j", "a", "b", fine)}</robot>`);

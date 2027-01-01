@@ -77,28 +77,31 @@ export function looksFixed(robot: Robot): boolean {
   const { limbs } = limbsOf(robot);
   return limbs.filter((j) => j.type === "continuous").length < 2 && (limbs.length < 3 || twoLegged(robot));
 }
+const sized = new WeakMap<Robot, { measures: Measures; boxes: Map<string, Box3 | null> }>();
+/** The box around each link, in its own frame: around what collides, or what's seen if that can't be measured. */
+function boxesOf(robot: Robot, measures: Measures): Map<string, Box3 | null> {
+  let known = sized.get(robot);
+  if (known?.measures !== measures) sized.set(robot, known = { measures, boxes: new Map(robot.links.map((l) => [l.name, (l.collisions.length ? boundsOf(l.collisions, measures) : null) ?? boundsOf(l.shapes, measures)])) });
+  return known!.boxes;
+}
 /** The space the robot takes up in these positions, or at rest. Null if nothing about it can be measured. */
-export function spaceOf(robot: Robot, measures: Measures, q = rest(robot), links = robot.links): Box3 | null {
+export function spaceOf(robot: Robot, measures: Measures, q = rest(robot), counts = (_link: string) => true): Box3 | null {
   const at = forwardKinematics(robot, q), all = new Box3();
-  for (const l of links) {
-    const box = boundsOf(l.collisions.length ? l.collisions : l.shapes, measures);
-    if (box) all.union(box.applyMatrix4(at.get(l.name)!));
-  }
+  for (const [name, box] of boxesOf(robot, measures)) if (box && counts(name)) all.union(box.clone().applyMatrix4(at.get(name)!));
   return all.isEmpty() ? null : all;
 }
-/** How far the robot's own origin sits above the floor. Free robots stand on it. Bolted ones are raised if their base reaches
+/** How far the robot's own origin sits above the floor. Free robots stand on it. Held ones are raised if their base reaches
  *  below it, or if they hang from their base, by enough to swing. */
 export function standing(robot: Robot, measures: Measures, fixed: boolean): number {
-  const low = spaceOf(robot, measures)?.min.z ?? 0;
-  if (robot.root === "world") return 0;
+  const all = spaceOf(robot, measures), low = all?.min.z ?? 0;
   if (!fixed) return -low;
-  if (low > -0.02) return Math.max(0, -low);
-  const base = new Set([robot.root]);
-  for (const j of robot.joints) if (j.type === "fixed" && base.has(j.parent)) base.add(j.child);
-  const foot = spaceOf(robot, measures, undefined, robot.links.filter((l) => base.has(l.name)))?.min.z ?? 0;
-  return low > foot - 0.02 ? -low : -Math.min(...spread(robot).map((q) => spaceOf(robot, measures, q)!.min.z), low);
+  const { base } = limbsOf(robot), foot = spaceOf(robot, measures, undefined, (l) => base.has(l))?.min.z ?? 0;
+  const hangs = all && foot - low > 0.3 * all.getSize(new Vector3()).length();
+  if (!hangs) return Math.max(0, -low);
+  return 0.05 - 1.1 * Math.min(0, low, ...spread(robot).map((q) => spaceOf(robot, measures, q)!.min.z)); // clear of the floor, not just touching
 }
-/** Whether any part would go through the floor here. Sizes are rounded up to boxes, so a near miss doesn't count. */
-export function underFloor(robot: Robot, measures: Measures, height: number, q?: Positions): boolean {
-  return (spaceOf(robot, measures, q)?.min.z ?? 0) + height < -0.02;
+/** Whether any moving part would go through the floor here. Sizes are rounded up to boxes, so `near` misses don't count. */
+export function underFloor(robot: Robot, measures: Measures, height: number, q?: Positions, near = 0.02): boolean {
+  const { base } = limbsOf(robot);
+  return (spaceOf(robot, measures, q, (l) => !base.has(l))?.min.z ?? 0) + height < -near;
 }
