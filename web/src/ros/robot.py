@@ -188,9 +188,12 @@ class Robot:
 
     def _finish(self, future):
         # Short waits, so Ctrl-C and a controller that has gone away are both noticed.
+        answered = time.monotonic()
         while not future.done():
             rclpy.spin_once(self._node, timeout_sec=0.1)
-            if not future.done() and not self._controller.server_is_ready():
+            if self._controller.server_is_ready():
+                answered = time.monotonic()
+            elif time.monotonic() - answered > 5:  # a busy computer can lose sight of it for a moment
                 raise RuntimeError("The joint controller stopped during a move.")
         return future.result()
 
