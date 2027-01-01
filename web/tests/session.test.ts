@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Doc, Session, type Store } from "../src/session";
+import { standOf } from "../src/stance";
 import { box } from "./stl";
 
 const WEIGHT = `<inertial><mass value="1"/><inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/></inertial>`;
@@ -163,9 +164,9 @@ describe("the floor", () => {
   it("holds hanging robots high enough to swing, and leaves arms on the ground", () => {
     const s = new Session(null);
     s.openUrdf(hinge(-0.25), new Map(), { fixed: true });
-    expect(s.height).toBeGreaterThanOrEqual(0.4);
+    expect(standOf(s).height).toBeGreaterThanOrEqual(0.4);
     s.openUrdf(hinge(0.25), new Map(), { fixed: true });
-    expect(s.height).toBe(0);
+    expect(standOf(s).height).toBe(0);
   });
   it("starts robots off clear of it, and points out steps that aren't", () => {
     const s = new Session(null);
