@@ -178,4 +178,10 @@ describe("the floor", () => {
     const at = s.doc.steps.findIndex((x) => x.snippet === "play_sequence");
     expect(s.low.has(at)).toBe(true);
   });
+  it("doesn't take a rolling wheel for a part in the floor", () => {
+    const s = new Session(null);
+    s.openPreset("rover");
+    expect(s.doc.steps.map((x) => x.snippet)).toEqual(["drive_shape", "play_sequence", "sweep"]);
+    expect(s.low.size).toBe(0);
+  });
 });

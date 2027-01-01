@@ -29,8 +29,9 @@ export function stepsUnderFloor(robot: Robot, measures: Measures, fixed: boolean
   const height = standing(robot, measures, fixed);
   if (underFloor(robot, measures, height)) return out; // it starts there, so moves aren't to blame
   for (const s of segments) for (let i = 1; i <= 8 && !out.has(s.step); i++) {
-    const at = sample([{ ...s, start: 0 }], (s.duration * i) / 8)!;
-    if (underFloor(robot, measures, height, at.positions)) out.add(s.step);
+    const at = sample([{ ...s, start: 0 }], (s.duration * i) / 8)!.positions;
+    // Wheels are left as they are: a turning one never gets lower, but the box around it would.
+    if (underFloor(robot, measures, height, Object.fromEntries(drivenJoints(robot).map((j) => [j.name, at[j.name]])))) out.add(s.step);
   }
   return out;
 }
