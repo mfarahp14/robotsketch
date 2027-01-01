@@ -3,11 +3,12 @@
 import type { Assets } from "./assets";
 import { type Finding, checkUp, fixAll } from "./checkup";
 import { measureMeshes, meshNames } from "./meshes";
-import { type Segment, timeline } from "./motion";
+import { type Segment, timeline, totalTime } from "./motion";
 import { PRESETS, type Preset, defaultsOf } from "./presets";
 import { starterPoses, starterSteps } from "./project";
 import { type Robot, drivenJoints, fromShown, parseUrdf, tidyShown } from "./robot";
 import { type Context, type Poses, type Step, type Values, problems, snippetById } from "./snippets";
+import { looksFixed } from "./stance";
 import { type Measures, boundsOf } from "./solids";
 
 /** Everything undo restores and the browser remembers. */
@@ -20,6 +21,8 @@ export interface Doc {
   steps: Step[];
   repeat: boolean;
   speed: number;
+  /** Whether the base is bolted down. Starting robots always are. */
+  fixed: boolean;
 }
 /** What a change did, for the view to follow. */
 export interface Change {
@@ -48,8 +51,9 @@ function starter(robot: Robot): Pick<Doc, "poses" | "steps"> {
   return { poses, steps: starterSteps({ joints: drivenJoints(robot), poses }) };
 }
 function docFor(source: Doc["source"]): Doc {
-  const d: Doc = { source, poses: {}, steps: [], repeat: false, speed: 0.5 };
-  return Object.assign(d, starter(parseUrdf(urdfOf(d))));
+  const d: Doc = { source, poses: {}, steps: [], repeat: false, speed: 0.5, fixed: true };
+  const robot = parseUrdf(urdfOf(d));
+  return Object.assign(d, starter(robot), { fixed: looksFixed(robot) });
 }
 
 export class Session {
@@ -58,6 +62,8 @@ export class Session {
   ctx!: Context;
   /** The program as timed motion. Empty while any step has a problem. */
   segments: Segment[] = [];
+  /** Where playing goes back to at the end of a program that repeats. */
+  loopFrom: number | null = null;
   problems: string[][] = [];
   findings: Finding[] = [];
   /** 3D files the robot names that aren't here or can't be read. */
@@ -65,7 +71,7 @@ export class Session {
   /** Said once, when the saved robot couldn't be opened exactly as it was left. */
   readonly welcome: string;
 
-  private measures: Measures = new Map();
+  measures: Measures = new Map();
   private files = new Map<number, Assets>(); // by import, so undo always finds the right robot's files
   private past: Doc[] = [];
   private future: Doc[] = [];
@@ -171,9 +177,13 @@ export class Session {
     const robot = edited ? parseUrdf(xml) : this.robot;
     const ctx = { joints: drivenJoints(robot), poses: next.poses };
     const found = next.steps.map((s) => problems(s, ctx));
-    const segments = found.some((p) => p.length) ? [] : timeline(robot, next.steps.map((s) => snippetById(s.snippet).plan(s.values, ctx)), next.speed);
+    const moves = found.some((p) => p.length) ? [] : next.steps.map((s) => snippetById(s.snippet).plan(s.values, ctx));
+    const once = timeline(robot, moves, next.speed);
+    // The first pass starts from rest and later ones from wherever the last ended, so they can differ.
+    const segments = next.repeat ? timeline(robot, [...moves, ...moves], next.speed).map((s) => ({ ...s, step: s.step % moves.length })) : once;
+    const loopFrom = next.repeat && once.length ? totalTime(once) : null;
     // Nothing above changes the session, so a robot that can't be used leaves it as it was.
-    Object.assign(this, { doc: next, robot, ctx, problems: found, segments });
+    Object.assign(this, { doc: next, robot, ctx, problems: found, segments, loopFrom });
     if (edited) this.inspect();
     this.write(SAVE_KEY, JSON.stringify(next));
     const ratio = size && this.size() ? this.size() / size : 1;
@@ -231,6 +241,7 @@ function repair(saved: Partial<Doc> | null): { doc: Doc; note: string } {
   const isNumbers = (p: unknown) => !!p && typeof p === "object" && Object.values(p).every((v) => typeof v === "number");
   if (saved!.poses) doc.poses = Object.fromEntries(Object.entries(saved!.poses).filter(([, p]) => isNumbers(p)));
   if (typeof saved!.repeat === "boolean") doc.repeat = saved!.repeat;
+  if (typeof saved!.fixed === "boolean") doc.fixed = saved!.fixed;
   if (saved!.speed! > 0 && saved!.speed! <= 1) doc.speed = saved!.speed!;
   let dropped = 0;
   if (Array.isArray(saved!.steps)) {

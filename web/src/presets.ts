@@ -1,6 +1,9 @@
 // Starting robots. Each preset asks for its variables and answers with a URDF;
 // nothing else in the app knows which preset a robot came from.
+import { parseUrdf } from "./robot";
 import { DENSITY, solidOf } from "./solids";
+import { holdingEffort, motorFor } from "./stance";
+import { edit } from "./urdf-edit";
 
 export interface Variable { key: string; label: string; unit: string; min: number; max: number; step: number; value: number }
 export interface Preset {
@@ -39,9 +42,12 @@ function joint(name: string, type: string, parent: string, child: string, at: [n
 }
 const moves = (axis: string, lower: number, upper: number, speed: number) =>
   `<axis xyz="${axis}"/><limit lower="${n(lower)}" upper="${n(upper)}" velocity="${n(speed)}" effort="10"/>`;
-/** The empty "world" link fixes the base in place, which physics simulators need. */
-const robot = (name: string, body: string) =>
-  `<?xml version="1.0"?>\n<robot name="${name}">\n  <link name="world"/>${joint("world_to_base", "fixed", "world", "base_link", [0, 0, 0])}${body}\n</robot>\n`;
+/** The empty "world" link fixes the base in place, which physics simulators need. Motors are sized to the robot. */
+function robot(name: string, body: string): string {
+  const xml = `<?xml version="1.0"?>\n<robot name="${name}">\n  <link name="world"/>${joint("world_to_base", "fixed", "world", "base_link", [0, 0, 0])}${body}\n</robot>\n`;
+  const hold = holdingEffort(parseUrdf(xml));
+  return edit(xml, (x) => hold.forEach((v, joint) => x.child(x.joint(joint), "limit")!.setAttribute("effort", String(motorFor(v)))));
+}
 
 const metres = (key: string, label: string, value: number, min: number, max: number): Variable => ({ key, label, unit: "m", min, max, step: 0.01, value });
 const degrees = (key: string, label: string, value: number, min: number, max: number): Variable => ({ key, label, unit: "°", min, max, step: 1, value });

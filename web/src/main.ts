@@ -113,6 +113,9 @@ function robotSection() {
       }, h("b", {}, p.title), h("span", {}, p.blurb))),
       s.kind === "import" && h("div", { className: "step now" }, h("b", {}, session.robot.name),
         h("div", { className: "soft" }, `Imported: ${count(session.robot.links.length, "link")}, ${count(session.ctx.joints.length, "joint")} you can move`)),
+      s.kind === "import" && session.robot.root !== "world" && h("label", { className: "check" }, h("input", {
+        id: "fixed", type: "checkbox", checked: session.doc.fixed, onchange: (e: Event) => change((d) => { d.fixed = (e.target as HTMLInputElement).checked; }),
+      }), "Its base is bolted down"),
       h("div", { className: "row" },
         button("open-files", "Import URDF", () => $("pick-files").click()), button("open-folder", "Import folder", () => $("pick-folder").click())),
       h("p", { className: "soft" }, "If the robot uses 3D model files, import its whole folder or a zip."),
@@ -254,16 +257,17 @@ function exportSection(found: string[][]) {
   });
   speed.value = String(Math.round(session.doc.speed * 100));
   return h("section", {}, h("h2", {}, "Take it to ROS 2"),
-    h("p", { className: "soft" }, "You get a project that builds and runs with one command, using pretend motors. Needs ROS 2 Jazzy."),
+    h("p", { className: "soft" }, "You get a project that builds and runs with one command, with pretend motors or in the Gazebo physics simulator. Needs ROS 2 Jazzy."),
     h("label", { className: "slider" }, h("span", {}, "Speed, as a share of each joint's limit"), out, speed),
     h("p", { className: "soft" }, "Moves that would go faster than this take longer instead."),
     h("div", { className: "row" },
-      button("export-ros", "Export ROS 2 project", () => save(`${pkg}.zip`, zip(rosWorkspace({ robot, assets, poses: session.doc.poses, steps: session.doc.steps, repeat: session.doc.repeat, speed: session.doc.speed }))),
+      button("export-ros", "Export ROS 2 project", () => save(`${pkg}.zip`, zip(rosWorkspace({ robot, assets, measures: session.measures, fixed: session.doc.fixed, poses: session.doc.poses, steps: session.doc.steps, repeat: session.doc.repeat, speed: session.doc.speed }))),
         { className: "main", disabled: blocked || !session.ctx.joints.length }),
       button("export-urdf", "Export URDF", () => save(`${robot.name.replace(/[^\w-]+/g, "_")}.urdf`, robot.xml))),
+    session.findings.some((f) => f.level === "breaks") && h("p", { className: "bad" }, "The check-up found problems that will show up in Gazebo."),
     blocked && h("p", { className: "bad" }, "Fix the steps marked in red before exporting to ROS 2."),
     session.missing.length > 0 && h("p", { className: "bad" }, "The missing 3D models won't be in the ROS 2 project, so the robot will look incomplete there."),
-    h("p", { className: "soft gap" }, "Then unzip it and run: ", h("code", {}, `bash ${pkg}_ws/start.sh`)));
+    h("p", { className: "soft gap" }, "Then unzip it and run ", h("code", {}, `bash ${pkg}_ws/start.sh`), ", or for physics ", h("code", {}, `bash ${pkg}_ws/start.sh gazebo`)));
 }
 
 // Redrawing replaces the panel's elements. Wait until a click in progress has landed, or
@@ -328,7 +332,7 @@ function frame(ms: number): void {
   let t = now + Math.min(0.1, (ms - lastFrame) / 1000);
   lastFrame = ms;
   if (t >= total) {
-    if (session.doc.repeat) t = 0;
+    if (session.loopFrom !== null) t = Math.min(total, session.loopFrom + (t - total));
     else { t = total; playing = false; }
   }
   seek(t);

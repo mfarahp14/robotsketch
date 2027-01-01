@@ -8,6 +8,7 @@ import { PRESETS, defaultsOf } from "../src/presets";
 import { starterPoses } from "../src/project";
 import { type Robot, drivenJoints, parseUrdf, toShown } from "../src/robot";
 import { packageName, rosWorkspace } from "../src/ros/export";
+import { looksFixed } from "../src/stance";
 import { SNIPPETS, type Step, snippetById } from "../src/snippets";
 
 /** Runs the exported Python with a stand-in Robot that records moves instead of using ROS. */
@@ -21,6 +22,7 @@ poses = json.load(open(pathlib.Path(root) / "poses.json"))
 joints = motion.read_joints(open(pathlib.Path(root) / "urdf/robot.urdf").read())
 log, at = [], {n: min(j.upper, max(j.lower, 0)) for n, j in joints.items()}
 class Robot:
+    def step(self, title): pass
     def pose(self, name): return poses[name]
     def move_to(self, targets, seconds):
         global at
@@ -38,7 +40,7 @@ function check(robot: Robot) {
   const joints = drivenJoints(robot);
   const ctx = { joints, poses: starterPoses(robot) };
   const steps: Step[] = SNIPPETS.map((s, i) => ({ id: i, snippet: s.id, values: s.defaults(ctx) }));
-  const files = rosWorkspace({ robot, assets: new Map(), poses: ctx.poses, steps, repeat: false, speed: 0.5 });
+  const files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed: true, poses: ctx.poses, steps, repeat: false, speed: 0.5 });
   const pkg = packageName(robot.name);
   const dir = mkdtempSync(join(tmpdir(), "robotsketch-"));
   try {
@@ -71,11 +73,41 @@ describe("ROS export", () => {
     const robot = parseUrdf(`<robot name="m"><link name="a"><visual><geometry><mesh filename="package://x/meshes/a b.stl"/></geometry></visual></link><link name="b"/>
       <joint name="j" type="revolute"><parent link="a"/><child link="b"/><limit lower="0" upper="1" velocity="1" effort="1"/></joint>
       <gazebo reference="a"><mu1>0.3</mu1></gazebo><ros2_control name="old" type="system"/></robot>`);
-    const files = rosWorkspace({ robot, assets: new Map([["bot/meshes/a b.stl", new Uint8Array([1])]]), poses: {}, steps: [], repeat: false, speed: 1 });
+    const files = rosWorkspace({ robot, assets: new Map([["bot/meshes/a b.stl", new Uint8Array([1])]]), measures: new Map(), fixed: true, poses: {}, steps: [], repeat: false, speed: 1 });
     const xml = files.get("m_robot_ws/src/m_robot/urdf/robot.urdf") as string;
     expect(xml).toContain("<mu1>0.3</mu1>");
     expect(xml).not.toContain('name="old"');
     expect(xml).toContain("package://m_robot/meshes/bot/meshes/a_b.stl");
     expect(files.has("m_robot_ws/src/m_robot/meshes/bot/meshes/a_b.stl")).toBe(true);
+  });
+
+  const quad = `<robot name="q"><link name="body"><inertial><mass value="4"/><inertia ixx="1" iyy="1" izz="1" ixy="0" ixz="0" iyz="0"/></inertial>
+    <collision><geometry><box size="1 1 0.2"/></geometry></collision></link>${[1, 2, 3, 4].map((i) => `<link name="l${i}"/><joint name="j${i}" type="revolute">
+    <parent link="body"/><child link="l${i}"/><axis xyz="0 1 0"/><limit lower="-1" upper="1" velocity="1" effort="9"/></joint>`).join("")}
+    <gazebo><plugin filename="libgazebo_ros2_control.so" name="gazebo_ros2_control"/></gazebo></robot>`;
+  const exported = (xml: string, fixed: boolean) => {
+    const robot = parseUrdf(xml), files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed, poses: {}, steps: [], repeat: false, speed: 1 });
+    return (path: string) => files.get(`q_robot_ws/src/q_robot/${path}`) as string;
+  };
+
+  it("stands a free robot on the ground and bolts a fixed one to it", () => {
+    expect(looksFixed(parseUrdf(quad))).toBe(false);
+    const free = exported(quad, false), bolted = exported(quad, true);
+    expect(free("urdf/robot.urdf")).not.toContain('"world"');
+    expect(free("q_robot/motors.py")).toContain('START_HEIGHT = "0.11"');
+    expect(bolted("urdf/robot.urdf")).toContain('<origin xyz="0 0 0.1"');
+    expect(bolted("q_robot/motors.py")).toContain('START_HEIGHT = "0"');
+  });
+
+  it("replaces an older Gazebo motor plugin", () => expect(exported(quad, false)("urdf/robot.urdf")).not.toContain("gazebo_ros2_control"));
+
+  it("fills in every placeholder and writes Python and shell that parse", () => {
+    const robot = parseUrdf(PRESETS[0].urdf(defaultsOf(PRESETS[0])));
+    for (const [path, data] of rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed: true, poses: {}, steps: [], repeat: false, speed: 1 })) {
+      const text = data as string;
+      expect(text, path).not.toMatch(/__(?!init__|main__|name__|file__)[A-Z]+__/);
+      if (path.endsWith(".py")) execFileSync("python3", ["-c", "import ast,sys; ast.parse(sys.stdin.read())"], { input: text });
+      if (path.endsWith(".sh")) execFileSync("bash", ["-n"], { input: text });
+    }
   });
 });

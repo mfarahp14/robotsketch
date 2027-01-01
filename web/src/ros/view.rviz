@@ -28,10 +28,10 @@ Visualization Manager:
     Current:
       Class: rviz_default_plugins/Orbit
       Name: Current View
-      Distance: 1.8
+      Distance: __DISTANCE__
       Pitch: 0.4
       Yaw: 0.8
-      Focal Point: {X: 0, Y: 0, Z: 0.3}
+      Focal Point: __FOCUS__
 Window Geometry:
   Width: 1200
   Height: 800

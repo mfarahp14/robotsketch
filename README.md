@@ -13,7 +13,7 @@
    An imported robot gets a check-up: missing weights, impossible inertia, wrong units and more, most with a one-click fix.
 2. Set its variables.
 3. Build a program from snippets (go to a pose, sweep a joint, play a sequence) and watch it play.
-4. Export a URDF, or a ROS 2 Jazzy project that runs with `bash start.sh`.
+4. Export a URDF, or a ROS 2 Jazzy project. `bash start.sh` runs it with pretend motors, and `bash start.sh gazebo` runs it with real physics.
 
 ```console
 cd web

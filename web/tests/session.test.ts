@@ -141,4 +141,15 @@ describe("coming back later", () => {
     const s = new Session({ getItem: no, setItem: no });
     expect([s.robot.name, s.welcome]).toEqual(["arm", ""]);
   });
+
+  it("plays a repeating program again from where it ended, not from rest", () => {
+    const s = new Session(null);
+    s.change((d) => { d.repeat = true; });
+    const half = s.segments.length / 2, again = s.segments[half];
+    expect(again.step).toBe(0);
+    expect(again.from).toEqual(s.segments[half - 1].to);
+    expect(s.segments[half].start).toBeCloseTo(s.loopFrom!, 9);
+    s.change((d) => { d.repeat = false; });
+    expect([s.segments.length, s.loopFrom]).toEqual([half, null]);
+  });
 });

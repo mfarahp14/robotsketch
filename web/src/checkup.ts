@@ -2,7 +2,9 @@
 // words, and fixes the ones that can be fixed. Fixes edit the URDF text and return it.
 import { Euler, Matrix4, Vector3 } from "three";
 import { type Inertial, type Joint, type Link, type Pose, type Robot, type Shape, type Vec3, parseUrdf, poseMatrix } from "./robot";
+import { holdingEffort, motorFor } from "./stance";
 import { DENSITY, type Measures, boundsOf, estimate, principal, solidOf } from "./solids";
+import { edit, n, xyz } from "./urdf-edit";
 
 export interface Finding {
   id: string;
@@ -26,7 +28,6 @@ export interface Finding {
 const BIG = 3, SMALL = 0.0005;
 const HEAVIEST_METAL = 23000; // kg/m3
 const DETAILED = 5000; // triangles in one link's collision shape
-const START_EFFORT = 10; // N·m or N, the same as the starting robots
 const MOVES = ["revolute", "continuous", "prismatic"];
 
 export function checkUp(robot: Robot, measures: Measures): Finding[] {
@@ -62,7 +63,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       fix: {
         label: large ? "Shrink them 1000 times" : "Enlarge them 1000 times", done: "Sizes corrected.",
         ...(large && (biggest < 20 || !robot.joints.some((j) => MOVES.includes(j.type))) && { judgement: true as const, note: "Leave this if it really is that big." }),
-        apply: () => edit(robot, (x) => {
+        apply: () => edit(robot.xml, (x) => {
           for (const mesh of x.all("mesh")) {
             const scale = (mesh.getAttribute("scale")?.trim() || "1 1 1").split(/\s+/).map(Number) as Vec3;
             const size = solidOf({ kind: "mesh", filename: mesh.getAttribute("filename") ?? "", scale }, measures)?.size;
@@ -107,7 +108,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       ...(can.length && { fix: {
         label: `Estimate ${can.length === 1 ? "its weight" : `${can.length} weights`}`, done: "Weights estimated.",
         note: `Worked out from each part's shape, as if 3D printed (${DENSITY} kg/m³). Replace with real weights when you have them.`,
-        apply: () => edit(robot, (x) => can.forEach((l) => x.weigh(l, estimate(shapesOf(l), measures)))),
+        apply: () => edit(robot.xml, (x) => can.forEach((l) => x.weigh(l, estimate(shapesOf(l), measures)))),
       } }),
     });
   }
@@ -118,7 +119,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
     why: "These are often helpers that let one joint move two ways. Gazebo leaves them out, along with everything attached after them.",
     fix: {
       label: "Give each 10 grams", done: "Added 10 grams to each.", judgement: true, note: "Fine for a helper. If it's a real part, give it its real weight instead.",
-      apply: () => edit(robot, (x) => ghosts.forEach((l) => x.weigh(l, ball(0.01, [0, 0, 0])))),
+      apply: () => edit(robot.xml, (x) => ghosts.forEach((l) => x.weigh(l, ball(0.01, [0, 0, 0])))),
     },
   });
 
@@ -131,7 +132,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       ...(can.length && { fix: {
         label: `Recalculate ${can.length === 1 ? "it" : can.length}`, done: "Inertia recalculated.",
         note: `Keeps each part's weight and works the rest out from its shape.`,
-        apply: () => edit(robot, (x) => can.forEach((l) => {
+        apply: () => edit(robot.xml, (x) => can.forEach((l) => {
           const { mass, pose } = l.inertial!;
           x.weigh(l, drawn(l) ? estimate(shapesOf(l), measures, mass) : ball(mass, pose.xyz));
         })),
@@ -164,7 +165,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       ...(can.length && { fix: {
         label: `Add ${can.length === 1 ? "a simple shape" : `${can.length} simple shapes`}`, done: "Collision shapes added.",
         note: `Uses a box around each 3D model. It's rough, but fast and steady.`,
-        apply: () => edit(robot, (x) => can.forEach((l) => x.collide(l, solidFor(l) as Shape[]))),
+        apply: () => edit(robot.xml, (x) => can.forEach((l) => x.collide(l, solidFor(l) as Shape[]))),
       } }),
     });
   }
@@ -178,7 +179,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       why: `The most detailed has ${Math.max(...detailed.map(triangles)).toLocaleString("en")} triangles. Simulators check every one, which makes them slow.`,
       ...(can.length && { fix: {
         label: "Use simple boxes instead", done: "Collision shapes simplified.", judgement: true, note: "Don't do this for parts that must fit together or grip things, like fingers.",
-        apply: () => edit(robot, (x) => can.forEach((l) => x.collide(l, boxes(l) as Shape[]))),
+        apply: () => edit(robot.xml, (x) => can.forEach((l) => x.collide(l, boxes(l) as Shape[]))),
       } }),
     });
   }
@@ -193,7 +194,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       why: `One allows ${Math.round(Math.max(...over.map(reach)) / (2 * Math.PI))} full turns. URDF angles are in radians, where half a turn is about 3.14.`,
       fix: {
         label: "Convert to radians", done: "Limits converted to radians.", note: "Speed limits above 30 are converted too.",
-        apply: () => edit(robot, (x) => over.forEach((j) => {
+        apply: () => edit(robot.xml, (x) => over.forEach((j) => {
           const limit = x.child(x.joint(j.name), "limit")!;
           for (const key of ["lower", "upper"]) limit.setAttribute(key, n((Number(limit.getAttribute(key)) * Math.PI) / 180));
           const speed = Number(limit.getAttribute("velocity"));
@@ -202,15 +203,29 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       },
     });
   }
-  const weak = robot.joints.filter((j) => j.limit && !(j.limit.effort > 0));
-  if (weak.length) found.push({
-    id: "effort", level: "breaks", title: "Joints with no strength", ...aboutJoints(weak),
+  const hold = holdingEffort(robot), strong = (j: Joint) => motorFor(hold.get(j.name) ?? 0);
+  const setStrength = (joints: Joint[]) => () => edit(robot.xml, (x) => joints.forEach((j) => x.child(x.joint(j.name), "limit")!.setAttribute("effort", n(strong(j)))));
+  const limp = robot.joints.filter((j) => j.limit && !(j.limit.effort > 0));
+  if (limp.length) found.push({
+    id: "effort", level: "breaks", title: "Joints with no strength", ...aboutJoints(limp),
     why: "Their strongest push is set to zero or missing, so a simulated motor can't move them.",
     fix: {
-      label: `Set to ${START_EFFORT} to start`, done: `Strength set to ${START_EFFORT}.`, note: `${START_EFFORT} N·m for turning joints, ${START_EFFORT} N for sliding ones. Use your motor's real figure when you know it.`,
-      apply: () => edit(robot, (x) => weak.forEach((j) => x.child(x.joint(j.name), "limit")!.setAttribute("effort", String(START_EFFORT)))),
+      label: "Give them enough to start", done: "Strength set.", note: "Enough to hold up and move what each joint carries. Use your motor's real figure when you know it.",
+      apply: setStrength(limp),
     },
   });
+  const weak = robot.joints.filter((j) => j.limit && j.limit.effort > 0 && j.limit.effort < (hold.get(j.name) ?? 0));
+  if (weak.length) {
+    const worst = weak.reduce((a, b) => (hold.get(b.name)! / b.limit!.effort > hold.get(a.name)! / a.limit!.effort ? b : a));
+    found.push({
+      id: "strength", level: "breaks", title: "Joints too weak to hold themselves up", ...aboutJoints(weak),
+      why: `"${worst.name}" needs up to ${hold.get(worst.name)!.toPrecision(2)} ${worst.type === "prismatic" ? "N" : "N·m"} just to hold what it carries, but its motor is limited to ${n(worst.limit!.effort)}. It will sag or fall in some positions.`,
+      fix: {
+        label: "Make them strong enough", done: "Strength raised.", judgement: true, note: "Only do this if your real motors are that strong. Otherwise the parts need to be lighter or shorter.",
+        apply: setStrength(weak),
+      },
+    });
+  }
   const moving = robot.joints.filter((j) => MOVES.includes(j.type));
   const noAxis = moving.filter((j) => !j.axisGiven);
   if (noAxis.length) found.push({
@@ -223,7 +238,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
     why: `They point up to ${Math.max(...tilted.map((j) => tilt(j.axis))).toFixed(1)}° away from straight. That's usually left over from the CAD export.`,
     fix: {
       label: "Straighten", done: "Joint directions straightened.", judgement: true, note: "Leave this if the tilt is part of your design.",
-      apply: () => edit(robot, (x) => tilted.forEach((j) => {
+      apply: () => edit(robot.xml, (x) => tilted.forEach((j) => {
         const k = j.axis.map(Math.abs).indexOf(Math.max(...j.axis.map(Math.abs)));
         x.child(x.joint(j.name), "axis")!.setAttribute("xyz", xyz(j.axis.map((v, i) => (i === k ? Math.sign(v) : 0))));
       })),
@@ -288,49 +303,3 @@ function poseFrom(m: Matrix4): Pose {
 const ball = (mass: number, at: Vec3) => estimate([{
   pose: { xyz: at, rpy: [0, 0, 0] }, color: null, geometry: { kind: "sphere", radius: Math.cbrt((3 * mass) / (4 * Math.PI * DENSITY)) },
 }], new Map(), mass);
-
-// ---------- editing ----------
-
-const n = (v: number, digits = 6) => String(Number(v.toPrecision(digits)) || 0);
-const xyz = (v: number[]) => v.map((a) => n(a)).join(" ");
-
-/** Changes a robot's URDF in place, so everything this tool doesn't know about survives. */
-function edit(robot: Robot, change: (x: ReturnType<typeof tools>) => void): string {
-  const doc = new DOMParser().parseFromString(robot.xml, "application/xml");
-  change(tools(doc));
-  const text = new XMLSerializer().serializeToString(doc);
-  return text.startsWith("<?xml") ? text : `<?xml version="1.0"?>\n${text}`;
-}
-function tools(doc: Document) {
-  const named = (tag: string, name: string) => [...doc.documentElement.children].find((c) => c.tagName === tag && c.getAttribute("name") === name)!;
-  const make = (tag: string, attrs: Record<string, string>, ...children: Node[]) => {
-    const el = doc.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-    el.append(...children);
-    return el;
-  };
-  const replace = (l: Link, tag: string, fresh: Element[]) => {
-    const el = named("link", l.name);
-    for (const old of [...el.children]) if (old.tagName === tag) old.remove();
-    for (const f of fresh) el.append("  ", doc.createComment(" worked out by robotsketch "), f, "\n  ");
-  };
-  const origin = (p: Pose) => make("origin", { xyz: xyz(p.xyz), rpy: xyz(p.rpy) });
-  return {
-    all: (tag: string) => [...doc.getElementsByTagName(tag)],
-    joint: (name: string) => named("joint", name),
-    child: (el: Element, tag: string) => [...el.children].find((c) => c.tagName === tag),
-    weigh(l: Link, i: Inertial | null) {
-      if (!i) return;
-      const { ixx, ixy, ixz, iyy, iyz, izz } = i;
-      const inertia = Object.fromEntries(Object.entries({ ixx, ixy, ixz, iyy, iyz, izz }).map(([k, v]) => [k, n(v, 10)]));
-      replace(l, "inertial", [make("inertial", {}, origin(i.pose), make("mass", { value: n(i.mass) }), make("inertia", inertia))]);
-    },
-    collide(l: Link, shapes: Shape[]) {
-      replace(l, "collision", shapes.map(({ pose, geometry: g }) => make("collision", {}, origin(pose), make("geometry", {},
-        g.kind === "box" ? make("box", { size: xyz(g.size) })
-          : g.kind === "sphere" ? make("sphere", { radius: n(g.radius) })
-          : g.kind === "cylinder" ? make("cylinder", { radius: n(g.radius), length: n(g.length) })
-          : make("mesh", { filename: g.filename, scale: xyz(g.scale) })))));
-    },
-  };
-}
