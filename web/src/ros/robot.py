@@ -72,15 +72,12 @@ class Robot:
 
         self._log(f"Moving to {', '.join(f'{n} {v:g}' for n, v in targets.items())} in {duration:.1f} s")
         sent = self._controller.send_goal_async(goal)
-        rclpy.spin_until_future_complete(self._node, sent)
-        self._goal = sent.result()
+        self._goal = self._finish(sent)
         if not self._goal.accepted:
             self._goal = None
             raise RuntimeError("The joint controller refused this move.")
-        done = self._goal.get_result_async()
-        rclpy.spin_until_future_complete(self._node, done)
+        result = self._finish(self._goal.get_result_async()).result
         self._goal = None
-        result = done.result().result
         if result.error_code != FollowJointTrajectory.Result.SUCCESSFUL:
             raise RuntimeError(f"The move didn't finish: {result.error_string or result.error_code}")
         self._target = goal_at
@@ -93,6 +90,14 @@ class Robot:
         if self._goal is not None:
             rclpy.spin_until_future_complete(self._node, self._goal.cancel_goal_async(), timeout_sec=1.0)
             self._goal = None
+
+    def _finish(self, future):
+        # Short waits, so Ctrl-C and a controller that has gone away are both noticed.
+        while not future.done():
+            rclpy.spin_once(self._node, timeout_sec=0.1)
+            if not future.done() and not self._controller.server_is_ready():
+                raise RuntimeError("The joint controller stopped during a move.")
+        return future.result()
 
     def _wait_until_ready(self):
         self._log("Waiting for the joint controller...")

@@ -5,6 +5,22 @@
 
 -----
 
+## Browser tool
+
+`web/` is a browser app for sketching a robot and getting ROS 2 code out of it:
+
+1. Pick a robot (arm, pan-tilt, gripper on a slide) or import a URDF with its meshes.
+2. Set its variables.
+3. Build a program from snippets (go to a pose, sweep a joint, play a sequence) and watch it play.
+4. Export a URDF, or a ROS 2 Jazzy project that runs with `bash start.sh`.
+
+```console
+cd web
+npm install
+npm run dev      # develop
+npm run build    # writes one self-contained file, web/dist/index.html
+```
+
 ## Table of Contents
 
 - [Installation](#installation)

@@ -10,7 +10,7 @@ export interface Preset {
   urdf(v: Record<string, number>): string;
 }
 
-const ORANGE = "0.95 0.42 0.12 1", DARK = "0.22 0.22 0.26 1", LIGHT = "0.86 0.86 0.88 1";
+const ORANGE = "0.95 0.42 0.12 1", DARK = "0.45 0.44 0.52 1", LIGHT = "0.86 0.86 0.88 1";
 /** kg/m3: roughly a 3D-printed part with some hardware in it. */
 const DENSITY = 600;
 const n = (v: number) => String(Number(v.toPrecision(9)));

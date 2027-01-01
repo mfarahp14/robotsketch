@@ -13,7 +13,29 @@ hatch build                 # version comes from src/robot_sketch/__about__.py
 
 `tests/` contains only an empty package: there are no tests yet, and no test runner or linter is configured. With pytest installed, a single test would be `pytest tests/test_x.py::test_name`.
 
-## Architecture
+Browser app (run in `web/`):
+
+```bash
+npm run dev
+npm run build                          # type-checks, then writes one self-contained dist/index.html
+npm test                               # needs python3: runs the exported Python
+npx vitest run tests/ros.test.ts -t arm   # one file, filtered by test name
+```
+
+## Browser app (`web/`)
+
+Independent of the Python package; `tests/fk-fixture.json` holds reference positions computed with it.
+
+- **A URDF string is the only robot format.** Presets (`presets.ts`) generate URDF text from their variables and imports bring it; `parseUrdf` in `robot.ts` turns either into a `Robot`. Nothing downstream may depend on which preset was used.
+- **Units:** `Robot` and `Positions` use radians and metres. Snippet values, saved poses and the exported Python API use degrees and metres. Convert with `toShown`/`fromShown`; use `tidyShown` to round without leaving a joint's limits.
+- **Adding a snippet:** write one file in `src/snippets/` and list it in `index.ts`. Its `plan()` (browser) and `python.source` (robot) must produce the same moves; `ros.test.ts` runs the exported Python against a recorder and compares them for every listed snippet.
+- **Motion rules exist twice on purpose:** `motion.ts` and `ros/motion.py` both stretch moves that exceed speed limits. The same test keeps them equal. Snippets only ever call `move_to`; they don't talk to motors.
+- **ROS export** (`src/ros/`): the `.py`, `.sh` and `.rviz` files are the real exported files, with `__PACKAGE__`-style placeholders filled by `export.ts`. Imported URDFs are edited in place, not rebuilt, so unknown tags survive. `my_program.py` is created by `start.sh` and must never be in the zip, so re-exporting can't overwrite the user's code.
+- **UI** (`main.ts`): all edits go through `change()`, which validates, records undo and redraws the whole panel. Controls need stable ids because focus is restored by id.
+
+Snippets drive only joints with limits that don't mimic another; continuous (wheel) joints are shown but not driven.
+
+## Python package architecture
 
 The public API (`__init__.py`) is `SerialChain`, `R`, `P`, `Point` and `preview`. Users declare a serial robot in its **home pose, in world coordinates**: each joint is `R`/`P` with an axis and a position, where positions may be numbers or symbolic strings (`"l1"`, `"pi/2"`). No DH parameters are involved.
 

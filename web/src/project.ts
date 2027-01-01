@@ -1,6 +1,6 @@
 // A sensible starting program for any robot, so the tool opens with something moving.
 import { type Robot, drivenJoints, restOf, tidyShown } from "./robot";
-import { type Context, type Poses, SNIPPETS, type Step, partWay } from "./snippets";
+import { type Context, type Poses, type Step, partWay, snippetById } from "./snippets";
 
 export function starterPoses(robot: Robot): Poses {
   const joints = drivenJoints(robot);
@@ -11,5 +11,6 @@ export function starterPoses(robot: Robot): Poses {
   };
 }
 export function starterSteps(ctx: Context): Step[] {
-  return SNIPPETS.filter((s) => s.id !== "go_to_pose" && !s.unfit(ctx)).map((s, i) => ({ id: i + 1, snippet: s.id, values: s.defaults(ctx) }));
+  // The sequence ends stretched out, which makes the sweep after it easy to see.
+  return ["play_sequence", "sweep"].map(snippetById).filter((s) => !s.unfit(ctx)).map((s, i) => ({ id: i + 1, snippet: s.id, values: s.defaults(ctx) }));
 }
