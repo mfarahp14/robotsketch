@@ -20,7 +20,7 @@ def normalize_sym_map(m: Optional[Dict[Union[str, sp.Symbol], float]]) -> Dict[s
     if not m:
         return out
     for k, v in m.items():
-        s = k if isinstance(k, sp.Symbol) else sp.Symbol(str(k), real=True)
+        s = sp.Symbol(str(k), real=True)
         out[s] = float(v)
     return out
 

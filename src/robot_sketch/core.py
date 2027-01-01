@@ -33,12 +33,13 @@ class Point:
 
 def _parse_scalar(v: Scalar) -> sp.Expr:
     if isinstance(v, sp.Expr):
-        return v
+        # SymPy treats Symbol("l1") and Symbol("l1", real=True) as different, so every symbol here is made real.
+        return v.xreplace({s: sp.Symbol(s.name, real=True) for s in v.free_symbols})
     if isinstance(v, (int, float)):
         return sp.Float(v)
     if isinstance(v, str):
         # Teaching-friendly: allow "pi" in strings like "pi/2"
-        return sp.sympify(v, locals={"pi": sp.pi})
+        return _parse_scalar(sp.sympify(v, locals={"pi": sp.pi}))
     raise TypeError(f"Unsupported scalar type: {type(v)}")
 
 
@@ -86,7 +87,7 @@ def R(
     x_hint: Optional[AxisLike] = None,
     twist: float = 0.0,
 ) -> JointDef:
-    qsym = None if q is None else (q if isinstance(q, sp.Symbol) else sp.Symbol(str(q), real=True))
+    qsym = None if q is None else sp.Symbol(str(q), real=True)
     xh = None if x_hint is None else _axis_to_unit(x_hint)
     return JointDef("R", _axis_to_unit(axis), _parse_vec3(at), qsym=qsym, x_hint=xh, twist=float(twist))
 
@@ -99,7 +100,7 @@ def P(
     x_hint: Optional[AxisLike] = None,
     twist: float = 0.0,
 ) -> JointDef:
-    qsym = None if q is None else (q if isinstance(q, sp.Symbol) else sp.Symbol(str(q), real=True))
+    qsym = None if q is None else sp.Symbol(str(q), real=True)
     xh = None if x_hint is None else _axis_to_unit(x_hint)
     return JointDef("P", _axis_to_unit(axis), _parse_vec3(at), qsym=qsym, x_hint=xh, twist=float(twist))
 
@@ -286,6 +287,9 @@ class SerialChain:
 
         all_syms = sorted({s for e in exprs for s in e.free_symbols}, key=lambda s: _natural_key(s.name))
         q_set = set(self.q_syms)
+        clash = sorted(s.name for s in all_syms if s in q_set)
+        if clash:
+            raise ValueError(f"{', '.join(clash)}: a position can't depend on a joint variable. Give the length another name.")
         self.design_syms = [s for s in all_syms if s not in q_set]
 
         # Precompute joint frame orientations at home
@@ -328,7 +332,7 @@ class SerialChain:
     def _get_design_vec(self, design_vals: Dict[Union[str, sp.Symbol], float]) -> np.ndarray:
         dmap: Dict[sp.Symbol, float] = {}
         for k, v in (design_vals or {}).items():
-            s = k if isinstance(k, sp.Symbol) else sp.Symbol(str(k), real=True)
+            s = sp.Symbol(str(k), real=True)
             dmap[s] = float(v)
         return np.array([float(dmap.get(s, 0.3)) for s in self.design_syms], dtype=float)
 
@@ -398,7 +402,7 @@ class SerialChain:
         qmap: Dict[sp.Symbol, float] = {s: 0.0 for s in self.q_syms}
         if q_vals:
             for k, v in q_vals.items():
-                s = k if isinstance(k, sp.Symbol) else sp.Symbol(str(k), real=True)
+                s = sp.Symbol(str(k), real=True)
                 if s in qmap:
                     qmap[s] = float(v)
 
@@ -474,7 +478,7 @@ class SerialChain:
         qmap: Dict[sp.Symbol, float] = {s: 0.0 for s in self.q_syms}
         if q_vals:
             for k, v in q_vals.items():
-                s = k if isinstance(k, sp.Symbol) else sp.Symbol(str(k), real=True)
+                s = sp.Symbol(str(k), real=True)
                 if s in qmap:
                     qmap[s] = float(v)
 

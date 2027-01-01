@@ -11,7 +11,7 @@ hatch run types:check       # mypy over src/robot_sketch and tests (currently re
 hatch build                 # version comes from src/robot_sketch/__about__.py
 ```
 
-`tests/` contains only an empty package: there are no tests yet, and no test runner or linter is configured. With pytest installed, a single test would be `pytest tests/test_x.py::test_name`.
+`pytest tests` runs the tests (install pytest yourself); one test: `pytest tests/test_core.py::test_joints_move_by_name`. No linter is configured.
 
 Browser app (run in `web/`):
 
@@ -52,6 +52,7 @@ The public API (`__init__.py`) is `SerialChain`, `R`, `P`, `Point` and `preview`
 ### `core.py`: kinematics, no plotting
 
 - **Two kinds of symbols.** `q_syms` are joint variables (auto-named by joint position, `q1`, `q2`, ..., or set with `q=`). `design_syms` are every other free symbol found in joint positions and `ee_at`, natural-sorted. Unspecified design values default to 0.3, unspecified joints to 0.
+- **Symbols are matched by name.** Every symbol that comes in is rebuilt with `real=True`, because SymPy treats `Symbol("l1")` and `Symbol("l1", real=True)` as different. Do the same wherever a symbol or key enters.
 - **Frame convention.** Each joint frame's local +Z is the joint axis, so all motion is a rotation about or translation along local +Z. FK is the product of `T_parent_to_joint_home[i] @ motion(q_i)`, then the EE point expressed in the last joint frame.
 - **Compiled design cache.** Home transforms depend only on design values and are cached in `_compiled` until those change. Changing `q` is therefore cheap; changing a design value recompiles.
 - **The FK loop is repeated** in `fk_points`, `fk_transforms`, `fk_ee_batch`, `fk_ee_symbolic`, `SceneComputer.compute` and `reachable_cloud_batched`. A change to joint types or motion conventions must be made in all of them (and in legacy `preview_plotly.py`).
@@ -64,7 +65,3 @@ The public API (`__init__.py`) is `SerialChain`, `R`, `P`, `Point` and `preview`
 - **Units:** core always uses radians. The Dash previews take and show revolute values in degrees (`init_q`, `revolute_range_deg`) and convert in `SceneComputer.q_ui_to_internal`. The Matplotlib preview uses radians throughout.
 - **Trace order matters:** Dash updates use `Patch` with fixed indices into `fig.data` (per revolute joint: one cylinder plus four direction traces if `show_joint_direction`; then home, current, EE, optional task, workspace). Adding or reordering traces means updating both the initial fill and `_update_graph`.
 - The workspace is drawn as a convex hull, so it hides holes and concavities. Without SciPy it falls back to a point cloud. It is recomputed only when a design slider moves while the toggle is on.
-
-## Known bug
-
-Design values given with **string keys are silently ignored** (`init_design={"l1": 0.4}`, `fk_points({"l1": 0.4})`), leaving the 0.3 default. `_parse_scalar` creates symbols without assumptions, while lookups build `Symbol(name, real=True)`, and SymPy treats those as different symbols. Use the symbols from `chain.design_syms` as keys until this is fixed. Joint variables are unaffected, since they are created with `real=True`.

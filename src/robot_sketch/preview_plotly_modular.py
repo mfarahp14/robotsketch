@@ -46,14 +46,14 @@ def preview(
     design_map: Dict[sp.Symbol, float] = {s: 0.3 for s in chain.design_syms}
     if init_design:
         for k, v in init_design.items():
-            s = k if isinstance(k, sp.Symbol) else sp.Symbol(str(k), real=True)
+            s = sp.Symbol(str(k), real=True)
             if s in design_map:
                 design_map[s] = float(v)
 
     q_map_ui: Dict[sp.Symbol, float] = {s: 0.0 for s in chain.q_syms}
     if init_q:
         for k, v in init_q.items():
-            s = k if isinstance(k, sp.Symbol) else sp.Symbol(str(k), real=True)
+            s = sp.Symbol(str(k), real=True)
             if s in q_map_ui:
                 q_map_ui[s] = float(v)
 
