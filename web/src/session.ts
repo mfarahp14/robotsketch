@@ -5,7 +5,7 @@ import { type Finding, checkUp, fixAll } from "./checkup";
 import { measureMeshes, meshNames } from "./meshes";
 import { type Segment, timeline, totalTime } from "./motion";
 import { PRESETS, type Preset, defaultsOf } from "./presets";
-import { contextOf, starterPoses, starterSteps } from "./project";
+import { contextOf, starterPoses, starterSteps, stepsUnderFloor } from "./project";
 import { type Robot, drivenJoints, fromShown, parseUrdf, tidyShown } from "./robot";
 import { type Context, type Poses, type Step, type Values, problems, snippetById } from "./snippets";
 import { looksFixed, standing } from "./stance";
@@ -48,8 +48,9 @@ const presetSource = (id: string): Doc["source"] => ({ kind: "preset", id, vars:
 
 /** The poses and steps any robot opens with. */
 function starter(robot: Robot, measures: Measures, fixed: boolean): Pick<Doc, "poses" | "steps"> {
-  const poses = starterPoses(robot);
-  return { poses, steps: starterSteps(contextOf(robot, poses, measures, fixed)) };
+  const poses = starterPoses(robot, measures, fixed), ctx = contextOf(robot, poses, measures, fixed), steps = starterSteps(ctx);
+  const moves = steps.map((s) => snippetById(s.snippet).plan(s.values, ctx)), low = stepsUnderFloor(robot, measures, fixed, timeline(robot, moves, 0.5, typeof ctx.wheels === "string" ? null : ctx.wheels));
+  return { poses, steps: steps.filter((_, i) => !low.has(i)) };
 }
 function docFor(source: Doc["source"], files: Assets = new Map(), fixed?: boolean): Doc {
   const d: Doc = { source, poses: {}, steps: [], repeat: false, speed: 0.5, fixed: true };
@@ -67,6 +68,8 @@ export class Session {
   /** Where playing goes back to at the end of a program that repeats. */
   loopFrom: number | null = null;
   problems: string[][] = [];
+  /** The steps that would put part of the robot through the floor. */
+  low = new Set<number>();
   findings: Finding[] = [];
   /** 3D files the robot names that aren't here or can't be read. */
   missing: string[] = [];
@@ -194,7 +197,7 @@ export class Session {
     const segments = next.repeat ? timeline(robot, [...moves, ...moves], next.speed, wheels).map((s) => ({ ...s, step: s.step % moves.length })) : once;
     const loopFrom = next.repeat && once.length ? totalTime(once) : null;
     // Nothing above changes the session, so a robot that can't be used leaves it as it was.
-    Object.assign(this, { doc: next, robot, ctx, problems: found, segments, loopFrom });
+    Object.assign(this, { doc: next, robot, ctx, problems: found, segments, loopFrom, low: stepsUnderFloor(robot, measures, next.fixed, once) });
     if (edited) this.inspect();
     this.write(SAVE_KEY, JSON.stringify(next));
     const ratio = size && this.size() ? this.size() / size : 1;

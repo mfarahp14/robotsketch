@@ -289,7 +289,8 @@ function programSection(found: string[][]) {
             iconButton(`s${step.id}-down`, "down", `Move step ${i + 1} down`, () => swap(i, i + 1), { className: "quiet", disabled: i === session.doc.steps.length - 1 }),
             iconButton(`s${step.id}-x`, "close", `Remove step ${i + 1}`, () => change((d) => { d.steps.splice(i, 1); }), { className: "quiet" })),
           h("div", { className: "pair" }, ...s.fields(session.ctx, step.values).map((f) => fieldView(step, f, (v) => edit(i, f.key, v)))),
-          ...found[i].map((p) => h("p", { className: "bad" }, p)));
+          ...found[i].map((p) => h("p", { className: "bad" }, p)),
+          session.low.has(i) && h("p", { className: "bad" }, "Part of the robot goes through the floor in this step. A real or simulated one would get stuck."));
       }),
       h("h3", { className: "gap" }, "Add a snippet"),
       ...SNIPPETS.filter((s) => !s.unfit(session.ctx)).map((s) => h("button", {

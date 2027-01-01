@@ -1,4 +1,4 @@
-import { holdingEffort } from "../src/stance";
+import { effortNeeded } from "../src/stance";
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { checkUp, fixAll } from "../src/checkup";
@@ -107,10 +107,13 @@ describe("weights and inertia", () => {
     const arm = (effort: number) => parseUrdf(`<robot name="r"><link name="a"><inertial><mass value="1"/><inertia ixx="1" iyy="1" izz="1" ixy="0" ixz="0" iyz="0"/></inertial></link>
       <link name="b"><inertial><origin xyz="0.5 0 0"/><mass value="2"/><inertia ixx="1" iyy="1" izz="1" ixy="0" ixz="0" iyz="0"/></inertial></link>
       <joint name="j" type="revolute"><parent link="a"/><child link="b"/><axis xyz="0 1 0"/><limit lower="-1" upper="1" velocity="1" effort="${effort}"/></joint></robot>`);
-    expect(holdingEffort(arm(1)).get("j")).toBeCloseTo(9.81, 6);
+    expect(effortNeeded(arm(1)).get("j")!.hold).toBeCloseTo(9.81, 6);
     const weak = checkUp(arm(9), new Map()).find((f) => f.id === "strength")!;
     expect(weak.fix!.judgement).toBe(true);
     expect(checkUp(parseUrdf(weak.fix!.apply()), new Map()).some((f) => f.id === "strength")).toBe(false);
-    expect(checkUp(arm(10), new Map()).some((f) => f.id === "strength")).toBe(false);
+    // Starting and stopping takes more: its inertia is 1 + 2 x 0.5^2, sped up by 1 rad/s in a second.
+    expect(effortNeeded(arm(1)).get("j")!.move).toBeCloseTo(9.81 + 1.5, 6);
+    expect(checkUp(arm(10.5), new Map()).find((f) => f.id === "strength")!.title).toContain("too weak to move");
+    expect(checkUp(arm(12), new Map()).some((f) => f.id === "strength")).toBe(false);
   });
 });

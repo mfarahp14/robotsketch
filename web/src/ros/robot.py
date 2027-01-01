@@ -141,10 +141,11 @@ class Robot:
                 continue
             heard = time.monotonic()
             now_x, now_y, now_facing = self._place
+            # Once it has turned away, driving forwards can't make up for a sideways slip.
             gone = (now_x - x) * math.cos(facing) + (now_y - y) * math.sin(facing)
             passed = (self._node.get_clock().now() - began).nanoseconds / 1e9
             done, rate = smooth(passed / duration)
-            behind, off = distance * done - gone, self._facing + turn * done - now_facing
+            behind, off = distance * done - gone if distance else 0.0, self._facing + turn * done - now_facing
             if passed >= duration and abs(behind) < CLOSE["m"] and abs(math.degrees(off)) < CLOSE["degrees"]:
                 break
             if passed > duration + 3:

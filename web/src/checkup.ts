@@ -2,7 +2,7 @@
 // words, and fixes the ones that can be fixed. Fixes edit the URDF text and return it.
 import { Euler, Matrix4, Vector3 } from "three";
 import { type Inertial, type Joint, type Link, type Pose, type Robot, type Shape, type Vec3, parseUrdf, poseMatrix } from "./robot";
-import { holdingEffort, motorFor } from "./stance";
+import { effortNeeded, motorFor } from "./stance";
 import { DENSITY, type Measures, boundsOf, estimate, principal, solidOf } from "./solids";
 import { edit, n, xyz } from "./urdf-edit";
 import { findWheels } from "./wheels";
@@ -221,7 +221,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       })),
     },
   });
-  const hold = holdingEffort(robot), strong = (j: Joint) => motorFor(hold.get(j.name) ?? 0);
+  const needed = effortNeeded(robot), need = (j: Joint) => needed.get(j.name) ?? { hold: 0, move: 0 }, strong = (j: Joint) => motorFor(need(j));
   const setStrength = (joints: Joint[]) => () => edit(robot.xml, (x) => joints.forEach((j) => x.child(x.joint(j.name), "limit")!.setAttribute("effort", n(strong(j)))));
   const limp = robot.joints.filter((j) => j.limit && !(j.limit.effort > 0));
   if (limp.length) found.push({
@@ -232,12 +232,14 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       apply: setStrength(limp),
     },
   });
-  const weak = robot.joints.filter((j) => j.limit && j.limit.effort > 0 && j.limit.effort < (hold.get(j.name) ?? 0) * 0.95); // the weights are never that exact
+  const weak = robot.joints.filter((j) => j.limit && j.limit.effort > 0 && j.limit.effort < need(j).move * 0.95); // the weights are never that exact
   if (weak.length) {
-    const worst = weak.reduce((a, b) => (hold.get(b.name)! / b.limit!.effort > hold.get(a.name)! / a.limit!.effort ? b : a));
+    const short = (j: Joint) => need(j).move / j.limit!.effort, worst = weak.reduce((a, b) => (short(b) > short(a) ? b : a)), { hold, move } = need(worst);
+    const unit = worst.type === "prismatic" ? "N" : "N·m", sags = hold > worst.limit!.effort * 0.95;
     found.push({
-      id: "strength", level: hold.get(worst.name)! > worst.limit!.effort * 1.5 ? "breaks" : "look", title: "Joints too weak to hold themselves up", ...aboutJoints(weak),
-      why: `"${worst.name}" needs up to ${n(hold.get(worst.name)!, 2)} ${worst.type === "prismatic" ? "N" : "N·m"} just to hold what it carries, but its motor is limited to ${n(worst.limit!.effort)}. It will sag or fall when stretched right out.`,
+      id: "strength", level: short(worst) > 1.5 ? "breaks" : "look", title: sags ? "Joints too weak to hold themselves up" : "Joints too weak to move what they carry", ...aboutJoints(weak),
+      why: sags ? `"${worst.name}" needs up to ${n(hold, 2)} ${unit} just to hold what it carries, but its motor is limited to ${n(worst.limit!.effort)}. It will sag or fall when stretched right out.`
+        : `"${worst.name}" needs around ${n(move, 2)} ${unit} to start and stop what it carries, but its motor is limited to ${n(worst.limit!.effort)}. It will lag behind and overshoot.`,
       fix: {
         label: "Make them strong enough", done: "Strength raised.", judgement: true, note: "Only do this if your real motors are that strong. Otherwise the parts need to be lighter or shorter.",
         apply: setStrength(weak),

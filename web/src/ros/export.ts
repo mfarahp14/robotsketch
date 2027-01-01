@@ -46,7 +46,7 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
   const safe = (path: string) => path.replace(/[^\w./-]/g, "_");
   const space = spaceOf(robot, measures) ?? new Box3(new Vector3(-0.5, -0.5, 0), new Vector3(0.5, 0.5, 1)), low = space.min.z;
   const bolt = fixed && !robot.links.some((l) => l.name === "world");
-  const raised = bolt ? Math.max(0, -low) : 0, height = fixed ? 0 : 0.01 - low;
+  const raised = bolt ? standing(robot, measures, true) : 0, height = fixed ? 0 : 0.01 - low;
   const xml = edit(robot.xml, (x) => {
     for (const el of [...x.all("ros2_control"), ...x.all("plugin")]) if (isOldMotors(el)) el.remove();
     for (const el of x.all("mesh")) {

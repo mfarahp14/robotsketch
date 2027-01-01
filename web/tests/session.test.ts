@@ -153,3 +153,29 @@ describe("coming back later", () => {
     expect([s.segments.length, s.loopFrom]).toEqual([half, null]);
   });
 });
+
+describe("the floor", () => {
+  const MASS = `<inertial><mass value="0.2"/><inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/></inertial>`;
+  const rod = (z: number) => `${MASS}<collision><origin xyz="0 0 ${z}"/><geometry><box size="0.05 0.05 0.5"/></geometry></collision>`;
+  /** A rod on a hinge, pointing up from a 20 cm block or hanging below it. */
+  const hinge = (z: number) => `<robot name="r"><link name="base">${MASS}<collision><origin xyz="0 0 0.1"/><geometry><box size="0.2 0.2 0.2"/></geometry></collision></link><link name="rod">${rod(z)}</link>
+    <joint name="j" type="revolute"><origin xyz="0 0.2 0.1"/><parent link="base"/><child link="rod"/><axis xyz="0 1 0"/><limit lower="-3" upper="3" effort="20" velocity="2"/></joint></robot>`;
+  it("holds hanging robots high enough to swing, and leaves arms on the ground", () => {
+    const s = new Session(null);
+    s.openUrdf(hinge(-0.25), new Map(), { fixed: true });
+    expect(s.height).toBeGreaterThanOrEqual(0.4);
+    s.openUrdf(hinge(0.25), new Map(), { fixed: true });
+    expect(s.height).toBe(0);
+  });
+  it("starts robots off clear of it, and points out steps that aren't", () => {
+    const s = new Session(null);
+    s.openUrdf(hinge(0.25), new Map(), { fixed: true });
+    expect(s.doc.steps.length).toBeGreaterThan(0);
+    expect(s.low.size).toBe(0);
+    const reach = s.doc.poses.reach.j;
+    expect(Math.abs(reach)).toBeLessThan(115);
+    s.change((d) => { d.poses.reach.j = 170; });
+    const at = s.doc.steps.findIndex((x) => x.snippet === "play_sequence");
+    expect(s.low.has(at)).toBe(true);
+  });
+});
