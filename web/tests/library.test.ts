@@ -1,0 +1,57 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { findAsset } from "../src/assets";
+import { KINDS, LIBRARY, download } from "../src/library";
+import { PRESETS, defaultsOf } from "../src/presets";
+import { parseUrdf } from "../src/robot";
+import { looksFixed } from "../src/stance";
+
+describe("the library", () => {
+  it("names every robot once, with a licence and an exact version", () => {
+    expect(LIBRARY.length).toBeGreaterThan(80);
+    expect(new Set(LIBRARY.map((r) => r.id)).size).toBe(LIBRARY.length);
+    for (const r of LIBRARY) {
+      expect(r.base, r.id).toMatch(/^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[0-9a-f]{40}\/$/);
+      expect(r.licence, r.id).toBeTruthy();
+      expect(KINDS[r.kind], r.id).toBeTruthy();
+    }
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const robot = { ...LIBRARY[0], base: "https://x/", urdf: "a b/r.urdf", files: ["m/1.stl", "m/2.stl"] };
+  it("fetches the robot and its files, trying each twice", async () => {
+    const asked: string[] = [], parts: number[] = [];
+    vi.stubGlobal("fetch", async (url: string) => { asked.push(url); return new Response(asked.filter((a) => a === url).length > 1 || !url.endsWith("2.stl") ? "hi" : null, { status: asked.filter((a) => a === url).length > 1 || !url.endsWith("2.stl") ? 200 : 503 }); });
+    const got = await download(robot, (p) => parts.push(p));
+    expect(got.xml).toBe("hi");
+    expect([...got.files.keys()].sort()).toEqual(robot.files);
+    expect(asked).toContain("https://x/a%20b/r.urdf");
+    expect(parts.at(-1)).toBe(1);
+  });
+  it("says so when it can't", async () => {
+    vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
+    await expect(download(robot, () => {})).rejects.toThrow("couldn't be downloaded");
+  });
+});
+
+// Each of these was found by trying a real robot.
+describe("real robots' habits", () => {
+  const link = (n: string, extra = "") => `<link name="${n}">${extra}</link>`;
+  const joint = (n: string, a: string, b: string, limit: string, xyz = "0 0 0") => `<joint name="${n}" type="revolute"><origin xyz="${xyz}"/><parent link="${a}"/><child link="${b}"/>${limit}</joint>`;
+  const fine = `<limit lower="-1" upper="1" velocity="1" effort="1"/>`;
+  it("reads files with names they never introduced", () => {
+    const r = parseUrdf(`<?xml version="1.0"?><robot name="r">${link("a")}<gazebo><sensor:camera name="c" xsi:kind="z"/></gazebo></robot>`);
+    expect(r.links.length).toBe(1);
+    expect(parseUrdf(r.xml).links.length).toBe(1);
+  });
+  it("takes a range of a million turns as no limits", () =>
+    expect(parseUrdf(`<robot name="r">${link("a")}${link("b")}${joint("j", "a", "b", `<limit lower="-1e6" upper="1e6" velocity="9" effort="1"/>`)}</robot>`).joints[0]).toMatchObject({ type: "continuous", limit: null, topSpeed: 9 }));
+  it("finds files whatever their capitals, preferring ones nearby", () => {
+    const files = new Map(["one/meshes/Arm.STL", "two/meshes/Arm.STL"].map((p) => [p, new Uint8Array()]));
+    expect(findAsset(files, "package://x/meshes/arm.stl", "two/urdf/r.urdf")).toBe("two/meshes/Arm.STL");
+  });
+  it("knows legs from arms", () => {
+    const pair = (z: number) => parseUrdf(`<robot name="r">${["a", "b", "c", "d", "e"].map((n) => link(n)).join("")}${joint("l", "a", "b", fine, "0 0.1 0")}${joint("r", "a", "c", fine, "0 -0.1 0")}${joint("l2", "b", "d", fine, `0 0 ${z}`)}${joint("r2", "c", "e", fine, `0 0 ${z}`)}</robot>`);
+    expect(looksFixed(pair(-0.5))).toBe(false);
+    expect(looksFixed(pair(0.5))).toBe(true);
+    expect(PRESETS.map((p) => looksFixed(parseUrdf(p.urdf(defaultsOf(p)))))).toEqual([true, true, true, false]);
+  });
+});

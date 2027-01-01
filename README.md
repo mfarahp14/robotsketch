@@ -9,7 +9,7 @@
 
 `web/` is a browser app for sketching a robot and getting ROS 2 code out of it:
 
-1. Pick a robot (arm, pan-tilt, gripper on a slide) or import a URDF with its meshes.
+1. Pick a simple robot (arm, pan-tilt, gripper on a slide, rover), open one of about 90 real ones, or import a URDF with its meshes.
    An imported robot gets a check-up: missing weights, impossible inertia, wrong units and more, most with a one-click fix.
 2. Set its variables.
 3. Build a program from snippets (go to a pose, sweep a joint, play a sequence, drive and turn on wheels) and watch it play.
@@ -21,6 +21,8 @@ npm install
 npm run dev      # develop
 npm run build    # writes one self-contained file, web/dist/index.html
 ```
+
+Real robots come from their makers' own repositories, at exact versions listed by [robot_descriptions](https://github.com/robot-descriptions/robot_descriptions.py). Each keeps its maker's licence, which the app shows. `web/library/report.md` says which are included, what was wrong with them and which were left out.
 
 ## Table of Contents
 

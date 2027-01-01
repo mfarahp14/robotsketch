@@ -3,6 +3,8 @@ import type { Assets } from "./assets";
 import { $, attempt, button, count, h, icon, iconButton, notify, numberBox, picker } from "./dom";
 import { dropped, picked, readFiles, save, zip } from "./files";
 import { Player } from "./player";
+import { KINDS, LIBRARY, type RealRobot, download } from "./library";
+import pictures from "./library.webp";
 import { PRESETS, type Variable } from "./presets";
 import { fromShown, tidyShown, unitOf } from "./robot";
 import { packageName, rosWorkspace } from "./ros/export";
@@ -19,6 +21,8 @@ const session = new Session(browserStore());
 const player = new Player(session);
 let choices: string[] = []; // URDFs to pick from, when a folder holds several
 let chosenFiles: Assets = new Map();
+let browsing = false; // through the library of real robots
+let fetching: { robot: RealRobot; part: number } | null = null;
 let pointedAt = ""; // the finding whose parts stand out on the robot
 let lastFrame = 0;
 let viewer: Viewer | null = null;
@@ -70,27 +74,72 @@ function openUrdf(path: string): void {
   follow(opened);
 }
 
+/** Opens a robot from the library, or fetches the 3D files of one that was open before a reload. */
+async function openReal(robot: RealRobot): Promise<void> {
+  const mine = fetching = { robot, part: 0 };
+  render();
+  try {
+    const got = await download(robot, (part) => { mine.part = part; if (fetching === mine && $("fetched")) $("fetched").textContent = arrived(mine); });
+    if (fetching !== mine) return; // another was chosen meanwhile
+    fetching = null;
+    browsing = false;
+    choices = [];
+    toTop = true;
+    follow(session.openUrdf(got.xml, got.files, { library: robot.id, fixed: robot.fixed }));
+  } finally {
+    if (fetching === mine) { fetching = null; render(); }
+  }
+}
+const arrived = ({ robot, part }: NonNullable<typeof fetching>) => `Downloading ${robot.title}: ${Math.round(part * 100)}%`;
+const realOpen = () => { const s = session.doc.source; return s.kind === "import" ? LIBRARY.find((r) => r.id === s.library) : undefined; };
+
 // ---------- drawing the panel ----------
 
 function robotSection() {
-  const s = session.doc.source;
+  const s = session.doc.source, real = realOpen();
   return h("section", {}, h("h2", {}, "What does your robot look like?"),
     h("div", { className: "stack gap" },
       h("div", { className: "pair stretch" }, ...PRESETS.map((p) => h("button", {
         type: "button", id: `preset-${p.id}`, className: "choice", "aria-pressed": s.kind === "preset" && s.id === p.id,
         onclick: () => { if (s.kind !== "preset" || s.id !== p.id) follow(session.openPreset(p.id)); },
       }, h("b", {}, p.title), h("span", {}, p.blurb)))),
-      s.kind === "import" && h("div", { className: "step now" }, h("b", {}, session.robot.name),
+      s.kind === "import" && h("div", { className: "step now" }, h("b", {}, real?.title ?? session.robot.name),
         h("div", { className: "soft" }, `Imported: ${count(session.robot.links.length, "link")}, ${count(session.ctx.joints.length, "joint")} you can move${session.wheels ? `, drives on ${session.wheels.left.length + session.wheels.right.length} wheels` : ""}`)),
+      real && h("p", { className: "soft" }, `${real.maker ? `Made by ${real.maker}. ` : ""}Licence: ${real.licence}. `, h("a", { href: real.home, target: "_blank", rel: "noopener" }, "See the original files")),
       s.kind === "import" && session.robot.root !== "world" && h("label", { className: "check" }, h("input", {
         id: "fixed", type: "checkbox", checked: session.doc.fixed, onchange: (e: Event) => change((d) => { d.fixed = (e.target as HTMLInputElement).checked; }),
       }), "Its base is bolted down"),
+      button("browse", `Browse ${LIBRARY.length} real robots`, () => { browsing = true; toTop = true; render(); setTimeout(() => $("find").focus()); }),
       h("div", { className: "row" },
         button("open-files", "Import URDF", () => $("pick-files").click()), button("open-folder", "Import folder", () => $("pick-folder").click())),
       h("p", { className: "soft" }, "If the robot uses 3D model files, import its whole folder or a zip."),
       choices.length > 1 && h("div", { className: "stack" }, h("b", {}, "Which robot?"), ...choices.map((c, i) => button(`urdf-${i}`, c, () => openUrdf(c)))),
       session.missing.length > 0 && h("div", {}, h("p", { className: "bad" }, `${session.missing.length} 3D model${session.missing.length > 1 ? "s" : ""} couldn't be shown. Import the files below to add them (STL, DAE or OBJ).`),
         h("details", {}, h("summary", {}, "Show list"), h("ul", {}, ...session.missing.map((m) => h("li", {}, m)))))));
+}
+
+let sought = "", soughtKind = "";
+function librarySection() {
+  const rows = LIBRARY.map((r, i) => {
+    const row = h("li", {}, h("button", { type: "button", id: `real-${r.id}`, className: "choice real", onclick: () => attempt(() => openReal(r)) },
+      h("span", { className: "picture", style: `background-image:url(${pictures});background-size:720px;background-position:${-(i % 10) * 72}px ${-Math.floor(i / 10) * 54}px` }),
+      h("b", {}, r.title), h("span", {}, `${r.maker ? `${r.maker}, ` : ""}${count(r.joints, "joint")}, ${(r.bytes / 1e6).toFixed(r.bytes < 1e6 ? 1 : 0)} MB`)));
+    return { r, row, text: `${r.title} ${r.maker ?? ""} ${r.id} ${KINDS[r.kind]}`.toLowerCase() };
+  });
+  const none = h("p", { className: "empty" }, "No robot matches. Try a maker, such as Unitree, or a kind, such as arm.");
+  const sift = () => { // hides rows instead of drawing again, so typing isn't interrupted
+    let left = 0;
+    for (const { r, row, text } of rows) { row.hidden = !(sought.toLowerCase().split(/\s+/).every((w) => text.includes(w)) && (!soughtKind || r.kind === soughtKind)); left += Number(!row.hidden); }
+    none.hidden = left > 0;
+  };
+  const kinds = h("select", { id: "find-kind", "aria-label": "Kind of robot", onchange: () => { soughtKind = kinds.value; sift(); } },
+    h("option", { value: "" }, "All kinds"), ...Object.entries(KINDS).filter(([k]) => LIBRARY.some((r) => r.kind === k)).map(([k, name]) => h("option", { value: k }, name)));
+  kinds.value = soughtKind;
+  const find = h("input", { id: "find", type: "text", value: sought, placeholder: "Name or maker", "aria-label": "Find a robot", oninput: () => { sought = find.value; sift(); } });
+  sift();
+  return h("section", {}, h("div", { className: "row" }, h("h2", { className: "push" }, "Real robots"), button("browse-back", "Back", () => { browsing = false; fetching = null; toTop = true; render(); })),
+    h("p", { className: "soft" }, "Each comes straight from its maker's own files and has been tested here. Larger ones take a moment to download."),
+    h("div", { className: "stack" }, h("div", { className: "pair" }, find, kinds), none, h("ul", { className: "plain stack" }, ...rows.map((x) => x.row))));
 }
 
 function checkupSection() {
@@ -307,6 +356,7 @@ function drawTabs(found: string[][]): void {
   $("panel").setAttribute("aria-labelledby", `tab-${tab}`);
 }
 function nextButton() {
+  if (browsing && tab === "robot") return null;
   const next = TABS[TABS.findIndex(([id]) => id === tab) + 1];
   return next ? h("section", { className: "next" }, button("next", `Next: ${next[1]}`, () => open(next[0]))) : null;
 }
@@ -328,8 +378,10 @@ function draw(): void {
   const typed = $<HTMLInputElement>("pose-name")?.value ?? "";
   const open = new Set([...document.querySelectorAll("#panel details[open] summary")].map((s) => s.textContent));
   const found = session.problems;
+  const real = fetching;
+  $("loading").replaceChildren(...(real ? [h("span", { id: "fetched", role: "status" }, arrived(real)), button("fetch-stop", "Cancel", () => { fetching = null; render(); })] : []));
   const sections = [...{
-    robot: () => [robotSection(), checkupSection(), variablesSection()], poses: () => [posesSection()],
+    robot: () => (browsing ? [librarySection()] : [robotSection(), checkupSection(), variablesSection()]), poses: () => [posesSection()],
     program: () => [programSection(found)], export: () => [exportSection(found)],
   }[tab](), nextButton()];
   drawTabs(found);
@@ -421,4 +473,7 @@ addEventListener("drop", (e) => {
 try { viewer = new Viewer($("view")); } catch {
   $("view").append(h("p", {}, "This browser can't show 3D graphics (WebGL). You can still build a program and export it."));
 }
+if (import.meta.env.DEV) Object.assign(window, { portrait: (w: number, h: number) => viewer?.portrait(w, h) }); // for library/pictures.mjs
 follow({ robot: "new", resized: false, note: session.welcome });
+const left = realOpen();
+if (left && session.missing.length) attempt(() => openReal(left)); // only the robot's text is kept between visits

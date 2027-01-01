@@ -2,6 +2,8 @@
 
 **Robot**: what a URDF describes: links held together by joints.
 
+**Library**: the real robots the app can open by itself. Their files stay with their makers, and are fetched when one is opened.
+
 **Snippet**: a reusable behaviour with blanks to fill in, such as "sweep a joint".
 
 **Step**: one filled-in snippet in a program.

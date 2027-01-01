@@ -77,7 +77,7 @@ describe("check-up", () => {
   });
   it("keeps rolling parts round", () => {
     const { r, m, found } = look(bot(weight(1, 0.001) + mesh("wheel.stl", ["visual"]), `<axis xyz="0 1 0"/>`, "continuous"));
-    expect(found.map((f) => f.id)).toEqual(["collision"]);
+    expect(found.map((f) => f.id)).toEqual(["collision", "endless"]);
     const shape = parseUrdf(fixAll(r, m)).links[1].collisions[0];
     expect(shape.geometry).toMatchObject({ kind: "cylinder", radius: 0.05, length: 0.03 });
     expect(boundsOf([shape], m)!.getSize(new Vector3()).z).toBeCloseTo(0.1, 5);

@@ -7,6 +7,12 @@ import { type Assets, findAsset } from "./assets";
 import type { Robot } from "./robot";
 import type { Measure, Measures } from "./solids";
 
+/** Called when pictures that belong on a 3D model have arrived, which is after the model itself. */
+export const painting = { arrived: () => {} };
+
+/** One grey pixel. */
+const GREY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYsmUXAARCAiMRW3N2AAAAAElFTkSuQmCC";
+
 const read = new WeakMap<Uint8Array, THREE.Object3D>();
 
 /** The model as it is in its file, before any scale or colour from the URDF. Clone it before changing it. */
@@ -28,14 +34,20 @@ function parse(path: string, bytes: Uint8Array, assets: Assets): THREE.Object3D 
   }
   if (ext === "obj") return new OBJLoader().parse(text());
   if (ext === "dae") {
-    const manager = new THREE.LoadingManager();
+    const manager = new THREE.LoadingManager(() => painting.arrived());
     manager.setURLModifier((url) => {
       const image = findAsset(assets, decodeURIComponent(url));
-      return image ? URL.createObjectURL(new Blob([assets.get(image)!.slice()])) : url;
+      return image ? URL.createObjectURL(new Blob([assets.get(image)!.slice()])) : GREY; // a picture that never comes would leave the part black
     });
     const parsed = new ColladaLoader(manager).parse(text(), "");
     if (!parsed) throw new Error("unreadable");
     parsed.scene.quaternion.identity(); // three.js turns z-up files to y-up; URDF is already z-up
+    const extras: THREE.Object3D[] = []; // some drawing programs leave outlines, lamps and cameras in the file
+    parsed.scene.traverse((o) => {
+      if (o instanceof THREE.Line || o instanceof THREE.Light || o instanceof THREE.Camera) extras.push(o);
+      if (o instanceof THREE.Mesh && !o.geometry.getAttribute("normal")) o.geometry.computeVertexNormals(); // without these it draws black
+    });
+    for (const o of extras) o.removeFromParent();
     parsed.scene.userData.coloured = true;
     return parsed.scene;
   }

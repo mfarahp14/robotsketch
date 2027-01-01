@@ -92,6 +92,24 @@ async function main() {
   const rover = unzipSync((await tab("export"), await download("#export-ros")).data);
   check("its project drives the wheels", Buffer.from(rover["rover_robot_ws/src/rover_robot/config/controllers.yaml"]).includes("DiffDriveController"));
 
+  // real robots, without touching the web: one is answered from here, and the next is refused
+  const list = JSON.parse(readFileSync(join(__dirname, "../src/library.json"), "utf8")), [one, two] = list.filter((r) => r.kind === "arm" && r.files.some((f) => /stl$/i.test(f)));
+  await page.route("https://raw.githubusercontent.com/**", (route) => {
+    const path = decodeURIComponent(route.request().url());
+    if (!path.startsWith(one.base)) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({ headers: { "access-control-allow-origin": "*" }, body: path.endsWith(one.urdf) ? readFileSync(join(folder("real"), "real.urdf"), "utf8").replaceAll("meshes/part.stl", one.files.find((f) => /stl$/i.test(f))) : cube(0.1) });
+  });
+  await tab("robot"); await page.click("#browse"); await settle();
+  check("every real robot is listed", (await count(".real")) === list.length);
+  await page.fill("#find", two.title); check("and can be searched for", (await page.locator(".real:visible").count()) < 10 && await page.isVisible(`#real-${two.id}`));
+  await page.click(`#real-${two.id}`); await page.waitForTimeout(400);
+  check("a failed download says so and keeps the list", (await notice()).includes("couldn't be downloaded") && (await count("#find")) === 1, await notice());
+  await page.fill("#find", ""); await page.click(`#real-${one.id}`); await page.waitForTimeout(400);
+  check("one click opens a real robot, with credit to its maker", (await page.textContent("#panel")).includes(one.licence) && (await page.textContent(".step.now b")) === one.title);
+  await page.reload(); await page.waitForTimeout(600);
+  check("its 3D files are fetched again after a reload", !(await page.textContent("#panel")).includes("couldn't be shown"));
+  errors.splice(0, errors.length, ...errors.filter((e) => !e.includes("404"))); // the refusal above, which the browser logs by itself
+
   // importing
   await add(folder("two", { alsoHas: "other" }));
   check("a folder with two robots asks which, from any tab", (await count("#urdf-1")) === 1);

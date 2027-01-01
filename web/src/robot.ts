@@ -41,6 +41,8 @@ export type Positions = Record<string, number>;
 const FALLBACK_SPEED = { revolute: 1, prismatic: 0.1 } as const;
 /** The same for a wheel: about one turn a second. */
 const FALLBACK_SPIN = 6;
+/** Some robots write "no limits" as a range of a million or so. Nobody means 300 turns, in radians or degrees. */
+const ENDLESS = 2000;
 
 const kids = (el: Element, tag: string) => [...el.children].filter((c) => c.tagName === tag);
 const kid = (el: Element | undefined, tag: string) => (el ? kids(el, tag)[0] : undefined);
@@ -69,6 +71,12 @@ export function parseUrdf(xml: string): Robot {
     // Many robots that work elsewhere have a faulty <?xml ...?> line. It says nothing about the robot, so drop it.
     xml = xml.replace(/<\?xml\s[^>]*>/, "").trimStart();
     doc = read(xml);
+  }
+  if (broken(doc)) {
+    // So do many with names like <sensor:camera> that were never introduced. Other tools let that pass.
+    const prefixes = new Set([...xml.matchAll(/<(\w+):\w|\s(\w+):\w+\s*=/g)].map((m) => m[1] ?? m[2]).filter((p) => p !== "xmlns" && p !== "xml" && !xml.includes(`xmlns:${p}=`)));
+    const named = xml.replace(/<robot\b/, `<robot${[...prefixes].map((p) => ` xmlns:${p}="${p}"`).join("")}`), again = read(named);
+    if (prefixes.size && !broken(again)) { xml = named; doc = again; }
   }
   if (broken(doc)) {
     const line = /line (?:number )?(\d+)/i.exec(broken(doc).textContent ?? "")?.[1] ?? /^(\d+):\d+/.exec(broken(doc).textContent ?? "")?.[1];
@@ -123,12 +131,13 @@ export function parseUrdf(xml: string): Robot {
   const joints = kids(top, "joint").map((el): Joint => {
     const name = el.getAttribute("name") ?? "";
     const where = `Joint "${name}"`;
-    const type = el.getAttribute("type") ?? "";
+    let type = el.getAttribute("type") ?? "";
     const axis = vec(kid(el, "axis")?.getAttribute("xyz"), [1, 0, 0], where);
     const len = Math.hypot(...axis);
     if (len < 1e-9 && type !== "fixed") throw new Error(`${where} has an axis of zero length.`);
     const lim = kid(el, "limit");
     let limit: Joint["limit"] = null;
+    if (type === "revolute" && Number(lim?.getAttribute("upper")) - Number(lim?.getAttribute("lower")) > ENDLESS) type = "continuous";
     if (type === "revolute" || type === "prismatic") {
       if (!lim) warnings.push(`${where} has no limits, so snippets can't use it.`);
       else {

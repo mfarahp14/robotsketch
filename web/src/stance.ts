@@ -44,11 +44,16 @@ export function motorFor(hold: number): number {
   return Math.ceil(v / step - 1e-9) * step;
 }
 
-/** A guess at whether the base is bolted down: two or more wheels on it, or three or more limbs, mean it isn't. */
+/** A guess at whether the base is bolted down. Wheels on it, three or more limbs, or two that hang below it like legs mean it isn't. */
 export function looksFixed(robot: Robot): boolean {
   const base = new Set([robot.root]), limbs: Joint[] = [];
   for (const j of robot.joints) if (base.has(j.parent)) { if (j.type === "fixed") base.add(j.child); else limbs.push(j); }
-  return limbs.filter((j) => j.type === "continuous").length < 2 && limbs.length < 3;
+  if (limbs.length > 2 || limbs.filter((j) => j.type === "continuous").length > 1) return false;
+  const at = forwardKinematics(robot, rest(robot)), height = (link: string) => at.get(link)!.elements[14];
+  const reach = (link: string): number[] => [height(link), ...robot.joints.filter((j) => j.parent === link).flatMap((j) => reach(j.child))];
+  const bottom = Math.min(...[...base].map(height));
+  const legs = limbs.filter((j) => { const all = reach(j.child); return bottom - Math.min(...all) > 0.7 * (Math.max(...all, bottom) - Math.min(...all)) && bottom - Math.min(...all) > 0.02; });
+  return legs.length < 2;
 }
 /** The space the robot takes up at rest, or null if nothing about it can be measured. */
 export function spaceOf(robot: Robot, measures: Measures): Box3 | null {

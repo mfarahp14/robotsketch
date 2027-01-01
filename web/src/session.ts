@@ -17,7 +17,7 @@ export interface Doc {
   source:
     | { kind: "preset"; id: string; vars: Record<string, number> }
     /** `files` says which set of 3D files is this robot's. `original` is the text as imported, once a fix has changed it. */
-    | { kind: "import"; xml: string; files: number; original?: string };
+    | { kind: "import"; xml: string; files: number; original?: string; /** Which robot of the library this is. */ library?: string };
   poses: Poses;
   steps: Step[];
   repeat: boolean;
@@ -51,10 +51,10 @@ function starter(robot: Robot, measures: Measures, fixed: boolean): Pick<Doc, "p
   const poses = starterPoses(robot);
   return { poses, steps: starterSteps(contextOf(robot, poses, measures, fixed)) };
 }
-function docFor(source: Doc["source"], files: Assets = new Map()): Doc {
+function docFor(source: Doc["source"], files: Assets = new Map(), fixed?: boolean): Doc {
   const d: Doc = { source, poses: {}, steps: [], repeat: false, speed: 0.5, fixed: true };
   const robot = parseUrdf(urdfOf(d));
-  d.fixed = looksFixed(robot);
+  d.fixed = fixed ?? looksFixed(robot);
   return Object.assign(d, starter(robot, measureMeshes(robot, files), d.fixed));
 }
 
@@ -118,10 +118,10 @@ export class Session {
 
   /** Opens an imported robot with the files it came with. If it's the robot that's already open
    *  with files missing, the files are filled in and the work on it is kept. */
-  openUrdf(xml: string, files: Assets): Change {
+  openUrdf(xml: string, files: Assets, known: { library?: string; fixed?: boolean } = {}): Change {
     if (this.isOpen(xml) && this.missing.length) return this.addFiles(files);
     const id = Math.max(Date.now(), ...this.files.keys()) + 1;
-    const next = docFor({ kind: "import", xml, files: id }, files);
+    const next = docFor({ kind: "import", xml, files: id, ...(known.library && { library: known.library }) }, files, known.fixed);
     this.files.set(id, files);
     return this.commit(next);
   }

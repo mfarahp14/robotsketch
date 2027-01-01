@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Assets } from "./assets";
-import { loadMesh } from "./meshes";
+import { loadMesh, painting } from "./meshes";
 import { type Place, START, baseMatrix } from "./wheels";
 import { type Positions, type Robot, type Shape, forwardKinematics, poseMatrix } from "./robot";
 
@@ -36,6 +36,7 @@ export class Viewer {
     this.scene.add(new THREE.HemisphereLight("#fff", "#6b6580", 1.5), key, fill, this.grid, this.path, this.body);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("change", () => this.draw());
+    painting.arrived = () => this.draw();
     new ResizeObserver(() => this.resize()).observe(host);
   }
 
@@ -107,6 +108,36 @@ export class Viewer {
     this.camera.position.copy(ball.center).add(new THREE.Vector3(0.75, -1, 0.5).normalize().multiplyScalar(distance));
     this.controls.update();
     this.draw();
+  }
+  /** A small picture of the robot alone, for the library's list. */
+  portrait(width: number, height: number): string {
+    const box = new THREE.Box3().setFromObject(this.body), c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
+    const eye = new THREE.PerspectiveCamera(20, width / height, r / 50, r * 50);
+    eye.up.set(0, 0, 1);
+    eye.position.copy(c).add(new THREE.Vector3(0.75, -1, 0.5).normalize().multiplyScalar(r * 5));
+    eye.lookAt(c);
+    // Zoom until the corners of its box just fit.
+    eye.updateMatrixWorld(true);
+    let most = 0;
+    for (let i = 0; i < 8; i++) {
+      const p = new THREE.Vector3(box[i & 1 ? "max" : "min"].x, box[i & 2 ? "max" : "min"].y, box[i & 4 ? "max" : "min"].z).project(eye);
+      most = Math.max(most, Math.abs(p.x), Math.abs(p.y));
+    }
+    eye.zoom = 0.92 / most;
+    eye.updateProjectionMatrix();
+    const was = this.scene.background, size = this.renderer.getSize(new THREE.Vector2()), ratio = this.renderer.getPixelRatio();
+    this.grid.visible = this.path.visible = false;
+    this.scene.background = new THREE.Color("#8d899c");
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height);
+    this.renderer.render(this.scene, eye);
+    const picture = this.renderer.domElement.toDataURL("image/png");
+    this.grid.visible = this.path.visible = true;
+    this.scene.background = was;
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(size.x, size.y);
+    this.draw();
+    return picture;
   }
   private resize(): void {
     const { clientWidth: w, clientHeight: h } = this.host;

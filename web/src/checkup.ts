@@ -5,6 +5,7 @@ import { type Inertial, type Joint, type Link, type Pose, type Robot, type Shape
 import { holdingEffort, motorFor } from "./stance";
 import { DENSITY, type Measures, boundsOf, estimate, principal, solidOf } from "./solids";
 import { edit, n, xyz } from "./urdf-edit";
+import { findWheels } from "./wheels";
 
 export interface Finding {
   id: string;
@@ -94,8 +95,10 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
   for (const j of robot.joints) bodyOf.set(j.child, j.type === "fixed" ? bodyOf.get(j.parent)! : j.child);
   const weighs = (l: Link) => !!l.inertial && l.inertial.mass > 0;
   const heavy = new Set(robot.links.filter(weighs).map((l) => bodyOf.get(l.name)));
-  const drawn = (l: Link) => l.shapes.length > 0 || l.collisions.length > 0;
-  const shapesOf = (l: Link) => (l.shapes.length ? l.shapes : l.collisions);
+  // Some robots mark places with shapes of no size. Those aren't parts.
+  const real = (shapes: Shape[]) => shapes.filter((s) => { const solid = solidOf(s.geometry, measures); return !solid || Math.max(...solid.size) > 0; });
+  const drawn = (l: Link) => real(l.shapes).length > 0 || real(l.collisions).length > 0;
+  const shapesOf = (l: Link) => (real(l.shapes).length ? l.shapes : l.collisions);
 
   const weightless = robot.links.filter((l) => drawn(l) && !weighs(l));
   if (weightless.length) {
@@ -155,7 +158,7 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
   // ----- collision shapes
   const spins = (l: Link) => heldBy.get(l.name)?.type === "continuous";
   const solidFor = (l: Link) => l.shapes.map((s) => simpler(s, measures, spins(l)));
-  const open = robot.links.filter((l) => l.shapes.length && !l.collisions.length);
+  const open = robot.links.filter((l) => real(l.shapes).length && !l.collisions.length);
   if (open.length) {
     const can = open.filter((l) => sized.includes(l) && solidFor(l).every(Boolean));
     found.push({
@@ -203,6 +206,21 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       },
     });
   }
+  const wheels = findWheels(robot, measures, false), rolls = new Set(typeof wheels === "string" ? [] : [...wheels.left, ...wheels.right]);
+  const endless = robot.joints.filter((j) => !j.mimic && !rolls.has(j.name) && (j.type === "continuous" || (j.type === "revolute" && (!j.limit || j.limit.upper <= j.limit.lower))));
+  if (endless.length) found.push({
+    id: "endless", level: "look", title: "Turning joints with no limits", ...aboutJoints(endless),
+    why: "Nothing says how far these may turn, so programs can't use them yet.",
+    fix: {
+      label: "Allow half a turn each way", done: "Limits added.", judgement: true, note: "Right for arms and legs. Leave it for wheels, rollers and propellers.",
+      apply: () => edit(robot.xml, (x) => endless.forEach((j) => {
+        const el = x.joint(j.name), limit = x.child(el, "limit") ?? el.appendChild(x.make("limit", { effort: "0" }));
+        el.setAttribute("type", "revolute");
+        for (const [k, v] of [["lower", "-3.14159"], ["upper", "3.14159"]]) limit.setAttribute(k, v);
+        if (!(Number(limit.getAttribute("velocity")) > 0)) limit.setAttribute("velocity", "1");
+      })),
+    },
+  });
   const hold = holdingEffort(robot), strong = (j: Joint) => motorFor(hold.get(j.name) ?? 0);
   const setStrength = (joints: Joint[]) => () => edit(robot.xml, (x) => joints.forEach((j) => x.child(x.joint(j.name), "limit")!.setAttribute("effort", n(strong(j)))));
   const limp = robot.joints.filter((j) => j.limit && !(j.limit.effort > 0));
@@ -214,12 +232,12 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       apply: setStrength(limp),
     },
   });
-  const weak = robot.joints.filter((j) => j.limit && j.limit.effort > 0 && j.limit.effort < (hold.get(j.name) ?? 0));
+  const weak = robot.joints.filter((j) => j.limit && j.limit.effort > 0 && j.limit.effort < (hold.get(j.name) ?? 0) * 0.95); // the weights are never that exact
   if (weak.length) {
     const worst = weak.reduce((a, b) => (hold.get(b.name)! / b.limit!.effort > hold.get(a.name)! / a.limit!.effort ? b : a));
     found.push({
-      id: "strength", level: "breaks", title: "Joints too weak to hold themselves up", ...aboutJoints(weak),
-      why: `"${worst.name}" needs up to ${hold.get(worst.name)!.toPrecision(2)} ${worst.type === "prismatic" ? "N" : "N·m"} just to hold what it carries, but its motor is limited to ${n(worst.limit!.effort)}. It will sag or fall in some positions.`,
+      id: "strength", level: hold.get(worst.name)! > worst.limit!.effort * 1.5 ? "breaks" : "look", title: "Joints too weak to hold themselves up", ...aboutJoints(weak),
+      why: `"${worst.name}" needs up to ${n(hold.get(worst.name)!, 2)} ${worst.type === "prismatic" ? "N" : "N·m"} just to hold what it carries, but its motor is limited to ${n(worst.limit!.effort)}. It will sag or fall when stretched right out.`,
       fix: {
         label: "Make them strong enough", done: "Strength raised.", judgement: true, note: "Only do this if your real motors are that strong. Otherwise the parts need to be lighter or shorter.",
         apply: setStrength(weak),
