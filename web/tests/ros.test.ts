@@ -9,7 +9,7 @@ import { contextOf, starterPoses } from "../src/project";
 import { type Robot, drivenJoints, parseUrdf, toShown } from "../src/robot";
 import { packageName, rosWorkspace } from "../src/ros/export";
 import { looksFixed } from "../src/stance";
-import { SNIPPETS, type Step, snippetById } from "../src/snippets";
+import { type Context, SNIPPETS, type Step, answer, problems, snippetById } from "../src/snippets";
 
 /** Runs the exported Python with a stand-in Robot that records moves instead of using ROS. */
 const RECORDER = `
@@ -44,10 +44,25 @@ import_module(pkg + ".browser_program").main()
 print(json.dumps(log))
 `;
 
-function check(robot: Robot) {
+/** Changes every answer to another one the form allows. `seed` makes it the same each time. */
+function shuffle(step: Step, ctx: Context, seed: number): Step {
+  const any = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }, one = <T>(list: T[]) => list[Math.floor(any() * list.length)];
+  const names = ctx.joints.map((j) => j.name), poses = Object.keys(ctx.poses);
+  for (const key of Object.keys(step.values)) {
+    const f = snippetById(step.snippet).fields(ctx, step.values).find((x) => x.key === key)!;
+    if (f.kind === "joint") { const other = f.not && step.values[f.not]; answer(step, key, one(names.filter((n) => n !== other)), ctx); }
+    if (f.kind === "pose") step.values[key] = one(poses);
+    if (f.kind === "poses") step.values[key] = Array.from({ length: 4 }, () => one(poses));
+    if (f.kind === "number") { const v = f.min + (Math.min(f.max, f.min + 200) - f.min) * any(); step.values[key] = f.whole ? Math.min(6, Math.round(v)) : Number(v.toFixed(3)); }
+  }
+  return step;
+}
+
+function check(robot: Robot, seed = 0) {
   const joints = drivenJoints(robot);
   const fixed = looksFixed(robot), ctx = contextOf(robot, starterPoses(robot), new Map(), fixed), wheels = typeof ctx.wheels === "string" ? null : ctx.wheels;
-  const steps: Step[] = SNIPPETS.filter((s) => !s.unfit(ctx)).map((s, i) => ({ id: i, snippet: s.id, values: s.defaults(ctx) }));
+  const steps: Step[] = SNIPPETS.filter((s) => !s.unfit(ctx)).map((s, i) => ({ id: i, snippet: s.id, values: s.defaults(ctx) })).map((s) => (seed ? shuffle(s, ctx, seed + s.id * 7919) : s));
+  for (const s of steps) expect(problems(s, ctx)).toEqual([]);
   const files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed, poses: ctx.poses, steps, repeat: false, speed: 0.5 });
   const pkg = packageName(robot.name);
   const dir = mkdtempSync(join(tmpdir(), "robotsketch-"));
@@ -69,6 +84,7 @@ function check(robot: Robot) {
 }
 
 describe("ROS export", () => {
+  it.each(PRESETS)("moves the $id just as the browser does, whatever the answers", (p) => { for (const seed of [1, 2, 3, 4]) check(parseUrdf(p.urdf(defaultsOf(p))), seed); });
   it.each(PRESETS)("moves the $id exactly as the browser does", (p) => check(parseUrdf(p.urdf(defaultsOf(p)))));
 
   it("handles awkward names and a range that leaves out zero", () => check(parseUrdf(
