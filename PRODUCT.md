@@ -50,3 +50,12 @@ The program played in the browser is the program the exported ROS 2 project runs
 3. **Plain language.** If a beginner would have to look it up, say it differently.
 4. **The browser is enough to start.** No account, no server, and nothing to install until the ROS 2 part.
 5. **A running project is the goal.** A feature earns its place by getting people to one sooner.
+
+## Later: seeing
+
+Connect ready-made computer vision and AI modules, without writing or training any. Not started; kept here so that nothing built before it gets in its way.
+
+- **Same idea as snippets.** People choose what to look for and what to do about it. The export wires up an existing ROS 2 module and hides the setup.
+- **What's new is reacting.** Programs are a fixed list of steps today, played the same in the browser and on the robot. "When you see it, go there" needs a step whose target is only known while running, and a stand-in object to play it with in the browser.
+- **Order:** a camera on the robot, in Gazebo too. Then printed tags (AprilTags), which give a position in space with no training. Then detectors that name things, which also need a way to tell how far away they are. Larger AI models last.
+- **The hard part isn't the module.** It's getting from a spot in a picture to a place the robot can reach. `reach.ts` does the second half in the browser; the exported project would need the same.

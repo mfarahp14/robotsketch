@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 PACKAGE = "__PACKAGE__"
 SLACK = {"revolute": 0.01, "prismatic": 0.0005}  # radians, metres
-SLOWEST_SLIDE = 0.03  # metres per second
+UNLIMITED = 1000.0  # radians or metres per second
 START_HEIGHT = "__HEIGHT__"  # metres; puts a free-standing robot on the ground
 
 
@@ -45,9 +45,10 @@ class Gazebo:
             if limit is not None and slack:
                 limit.set("lower", str(float(limit.get("lower", 0)) - slack))
                 limit.set("upper", str(float(limit.get("upper", 0)) + slack))
-            # Nor can Gazebo lift a slide whose top speed is close to what gravity adds in a single step of its clock.
-            if limit is not None and joint.get("type") == "prismatic" and float(limit.get("velocity", 0)) < SLOWEST_SLIDE:
-                limit.set("velocity", str(SLOWEST_SLIDE))
+            # A joint that touches its speed limit in Gazebo stops listening to its motor: it coasts on to the end of its
+            # range, or never lifts off. Programs plan their moves within the real limits, so Gazebo doesn't need them.
+            if limit is not None:
+                limit.set("velocity", str(UNLIMITED))
         holder = ET.SubElement(robot, "gazebo")
         plugin = ET.SubElement(holder, "plugin", filename="gz_ros2_control-system", name="gz_ros2_control::GazeboSimROS2ControlPlugin")
         ET.SubElement(plugin, "parameters").text = controllers

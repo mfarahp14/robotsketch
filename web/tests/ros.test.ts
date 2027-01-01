@@ -127,13 +127,13 @@ describe("ROS export", () => {
 
   it("replaces an older Gazebo motor plugin", () => expect(exported(quad, false)("urdf/robot.urdf")).not.toContain("gazebo_ros2_control"));
 
-  it("gives only Gazebo a slide it can lift, and keeps the real speed limit for the program", () => {
+  it("keeps speed limits for the program and out of Gazebo, where a joint that touches one runs away", () => {
     const slide = `<robot name="q"><link name="a"/><link name="b"/><joint name="lift" type="prismatic"><parent link="a"/><child link="b"/><axis xyz="0 0 1"/>
       <limit lower="0" upper="0.3" velocity="0.013" effort="100"/></joint></robot>`, file = exported(slide, true), urdf = file("urdf/robot.urdf");
     expect(urdf).toContain('velocity="0.013"');
     const code = `import sys\nkit = {"__name__": "motors"}\nexec(sys.argv[1], kit)\nprint(kit["Gazebo"]().describe(sys.argv[2], ""))\nprint(kit["Pretend"]().describe(sys.argv[2], ""))`;
     const [gazebo, pretend] = execFileSync("python3", ["-c", code, file("q_robot/motors.py"), urdf], { encoding: "utf8" }).split("</robot>");
-    expect(gazebo).toContain('velocity="0.03"');
+    expect(gazebo).toContain('velocity="1000.0"');
     expect(pretend).toContain('velocity="0.013"');
   });
 
