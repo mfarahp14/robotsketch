@@ -75,6 +75,13 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
   }
   const sized = robot.links.filter((l) => !misSized.includes(l));
 
+  const files = (l: Link) => [...l.shapes, ...l.collisions].flatMap((s) => (s.geometry.kind === "mesh" && !measures.has(s.geometry.filename) ? [s.geometry.filename] : []));
+  const absent = [...new Set(robot.links.flatMap(files))];
+  if (absent.length) found.push({
+    id: "files", level: "look", title: "Some 3D files are missing", names: absent, links: [],
+    why: "Sizes, weights and collision shapes of the parts that use them couldn't be checked. Import the files to check everything.",
+  });
+
   const far = robot.joints.filter((j) => Math.hypot(...j.pose.xyz) > 10);
   if (far.length) found.push({
     id: "distance", level: "breaks", title: "Joints are very far apart", ...aboutJoints(far),

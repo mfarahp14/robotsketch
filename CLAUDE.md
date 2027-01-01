@@ -32,7 +32,8 @@ Independent of the Python package; `tests/fk-fixture.json` holds reference posit
 - **Adding a snippet:** write one file in `src/snippets/` and list it in `index.ts`. Its `plan()` (browser) and `python.source` (robot) must produce the same moves; `ros.test.ts` runs the exported Python against a recorder and compares them for every listed snippet.
 - **Motion rules exist twice on purpose:** `motion.ts` and `ros/motion.py` both stretch moves that exceed speed limits. The same test keeps them equal. Snippets only ever call `move_to`; they don't talk to motors.
 - **ROS export** (`src/ros/`): the `.py`, `.sh` and `.rviz` files are the real exported files, with `__PACKAGE__`-style placeholders filled by `export.ts`. Imported URDFs are edited in place, not rebuilt, so unknown tags survive. `my_program.py` is created by `start.sh` and must never be in the zip, so re-exporting can't overwrite the user's code.
-- **UI** (`main.ts`): all edits go through `change()`, which validates, records undo and redraws the whole panel. Controls need stable ids because focus is restored by id.
+- **Session** (`session.ts`): owns the open robot, its 3D files, undo history, fixes and the saved copy, and never draws. Every edit goes through it, and it returns a `Change` that tells the view what to refresh. 3D files are kept per import, so undo finds the right ones. A change to what gets saved must still open older saves: `repair` fills gaps with defaults, so test that in `session.test.ts`.
+- **UI** (`main.ts`): draws the panel, plays the program and passes edits to the session; `follow()` applies the returned `Change`. Each change redraws the whole panel. Controls need stable ids because focus is restored by id.
 
 Snippets drive only joints with limits that don't mimic another; continuous (wheel) joints are shown but not driven.
 

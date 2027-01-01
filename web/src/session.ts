@@ -1,0 +1,250 @@
+// The open robot and everything that belongs to it: its 3D files, poses, program, history and
+// the saved copy. The panel reads from here and sends changes here. Nothing here draws.
+import type { Assets } from "./assets";
+import { type Finding, checkUp, fixAll } from "./checkup";
+import { measureMeshes, meshNames } from "./meshes";
+import { type Segment, timeline } from "./motion";
+import { PRESETS, type Preset, defaultsOf } from "./presets";
+import { starterPoses, starterSteps } from "./project";
+import { type Robot, drivenJoints, fromShown, parseUrdf, tidyShown } from "./robot";
+import { type Context, type Poses, type Step, type Values, problems, snippetById } from "./snippets";
+import { type Measures, boundsOf } from "./solids";
+
+/** Everything undo restores and the browser remembers. */
+export interface Doc {
+  source:
+    | { kind: "preset"; id: string; vars: Record<string, number> }
+    /** `files` says which set of 3D files is this robot's. `original` is the text as imported, once a fix has changed it. */
+    | { kind: "import"; xml: string; files: number; original?: string };
+  poses: Poses;
+  steps: Step[];
+  repeat: boolean;
+  speed: number;
+}
+/** What a change did, for the view to follow. */
+export interface Change {
+  robot: "same" | "edited" | "new";
+  /** The robot's size changed so much that the camera has to move. */
+  resized: boolean;
+  /** Something the person should hear about. Empty if nothing. */
+  note: string;
+}
+export type Store = Pick<Storage, "getItem" | "setItem">;
+const SAVE_KEY = "robotsketch-v1", UNREADABLE_KEY = "robotsketch-unreadable";
+const MOVED = "Poses and steps were adjusted to fit the new limits.";
+
+const presetById = (id: string): Preset => {
+  const p = PRESETS.find((x) => x.id === id);
+  if (!p) throw new Error(`There's no starting robot called "${id}".`);
+  return p;
+};
+const urdfOf = ({ source: s }: Doc) => (s.kind === "import" ? s.xml : presetById(s.id).urdf(s.vars));
+const identity = ({ source: s }: Doc) => (s.kind === "import" ? s.files : s.id);
+const presetSource = (id: string): Doc["source"] => ({ kind: "preset", id, vars: defaultsOf(presetById(id)) });
+
+/** The poses and steps any robot opens with. */
+function starter(robot: Robot): Pick<Doc, "poses" | "steps"> {
+  const poses = starterPoses(robot);
+  return { poses, steps: starterSteps({ joints: drivenJoints(robot), poses }) };
+}
+function docFor(source: Doc["source"]): Doc {
+  const d: Doc = { source, poses: {}, steps: [], repeat: false, speed: 0.5 };
+  return Object.assign(d, starter(parseUrdf(urdfOf(d))));
+}
+
+export class Session {
+  doc!: Doc;
+  robot!: Robot;
+  ctx!: Context;
+  /** The program as timed motion. Empty while any step has a problem. */
+  segments: Segment[] = [];
+  problems: string[][] = [];
+  findings: Finding[] = [];
+  /** 3D files the robot names that aren't here or can't be read. */
+  missing: string[] = [];
+  /** Said once, when the saved robot couldn't be opened exactly as it was left. */
+  readonly welcome: string;
+
+  private measures: Measures = new Map();
+  private files = new Map<number, Assets>(); // by import, so undo always finds the right robot's files
+  private past: Doc[] = [];
+  private future: Doc[] = [];
+
+  /** Opens the robot that was saved here last, or the arm. */
+  constructor(private store: Store | null) {
+    const text = this.read();
+    let note = "";
+    if (text) {
+      try {
+        const restored = repair(JSON.parse(text));
+        this.adopt(restored.doc);
+        note = restored.note;
+      } catch {
+        this.write(UNREADABLE_KEY, text); // kept, so it isn't lost if a later version can read it
+        note = "Your last robot couldn't be opened, so here's a fresh start.";
+      }
+    }
+    if (!this.doc) this.adopt(docFor(presetSource("arm")));
+    this.welcome = note;
+  }
+
+  /** The open robot's 3D files. */
+  get assets(): Assets { return (this.doc.source.kind === "import" && this.files.get(this.doc.source.files)) || new Map(); }
+  get canUndo() { return this.past.length > 0; }
+  get canRedo() { return this.future.length > 0; }
+
+  /** Edits the document. Throws, changing nothing, if the result isn't a valid robot. */
+  change(edit: (d: Doc) => void): Change {
+    const next = structuredClone(this.doc);
+    edit(next);
+    const moved = fitToLimits(next, this.robot, this.ctx);
+    return { ...this.commit(next), note: moved ? MOVED : "" };
+  }
+  openPreset(id: string): Change { return this.commit(docFor(presetSource(id))); }
+
+  /** Opens an imported robot with the files it came with. If it's the robot that's already open
+   *  with files missing, the files are filled in and the work on it is kept. */
+  openUrdf(xml: string, files: Assets): Change {
+    if (this.isOpen(xml) && this.missing.length) return this.addFiles(files);
+    const id = Math.max(Date.now(), ...this.files.keys()) + 1;
+    const next = docFor({ kind: "import", xml, files: id });
+    this.files.set(id, files);
+    return this.commit(next);
+  }
+  /** Whether this is the text the open robot was imported from. */
+  isOpen(xml: string): boolean {
+    const s = this.doc.source;
+    return s.kind === "import" && (s.original ?? s.xml) === xml;
+  }
+  /** Gives the open robot more 3D files. Not a step to undo: the robot itself doesn't change. */
+  addFiles(files: Assets): Change {
+    if (this.doc.source.kind !== "import") throw new Error("3D files can only be added to an imported robot.");
+    this.files.set(this.doc.source.files, new Map([...this.assets, ...files]));
+    this.inspect();
+    const n = this.missing.length;
+    return { robot: "edited", resized: true, note: n ? `${n} 3D file${n > 1 ? "s are" : " is"} still missing.` : "All 3D files found." };
+  }
+
+  /** Applies one check-up fix, or with no id every fix that needs no judgement. */
+  fix(id?: string): Change {
+    const found = this.findings.length, one = this.findings.find((f) => f.id === id)?.fix;
+    if (id && !one) throw new Error("There's nothing to fix there any more.");
+    const xml = one ? one.apply() : fixAll(this.robot, this.measures);
+    const next = structuredClone(this.doc), s = next.source;
+    if (s.kind !== "import") throw new Error("The starting robots have nothing to fix.");
+    next.source = { ...s, xml, original: s.original ?? s.xml };
+    // An untouched starting program is made again. One someone has worked on is kept, and only brought within limits.
+    const untouched = JSON.stringify(starter(this.robot)) === JSON.stringify({ poses: next.poses, steps: next.steps });
+    let moved = false;
+    if (untouched) Object.assign(next, starter(parseUrdf(xml)));
+    else moved = fitToLimits(next, this.robot, this.ctx);
+    const change = this.commit(next);
+    const said = one ? one.done : `${found} found, ${this.findings.length} left. Undo brings the original back.`;
+    return { ...change, note: moved ? `${said} ${MOVED}` : said };
+  }
+
+  undo(): Change | null { return this.travel(this.past, this.future); }
+  redo(): Change | null { return this.travel(this.future, this.past); }
+
+  private travel(from: Doc[], to: Doc[]): Change | null {
+    const d = from.at(-1);
+    if (!d) return null;
+    const before = this.doc, change = this.adopt(d);
+    from.pop();
+    to.push(before);
+    return change;
+  }
+  private commit(next: Doc): Change {
+    const before = this.doc, change = this.adopt(next);
+    this.past = [...this.past.slice(-99), before];
+    this.future = [];
+    const used = new Set([...this.past, this.doc].map(identity));
+    for (const id of this.files.keys()) if (!used.has(id)) this.files.delete(id);
+    return change;
+  }
+
+  /** Makes a document current and brings everything worked out from it up to date. */
+  private adopt(next: Doc): Change {
+    const before = this.doc as Doc | undefined, size = before ? this.size() : 0;
+    const xml = urdfOf(next), isNew = !before || identity(before) !== identity(next);
+    const edited = isNew || xml !== urdfOf(before);
+    const robot = edited ? parseUrdf(xml) : this.robot;
+    const ctx = { joints: drivenJoints(robot), poses: next.poses };
+    const found = next.steps.map((s) => problems(s, ctx));
+    const segments = found.some((p) => p.length) ? [] : timeline(robot, next.steps.map((s) => snippetById(s.snippet).plan(s.values, ctx)), next.speed);
+    // Nothing above changes the session, so a robot that can't be used leaves it as it was.
+    Object.assign(this, { doc: next, robot, ctx, problems: found, segments });
+    if (edited) this.inspect();
+    this.write(SAVE_KEY, JSON.stringify(next));
+    const ratio = size && this.size() ? this.size() / size : 1;
+    return { robot: isNew ? "new" : edited ? "edited" : "same", resized: ratio > 5 || ratio < 0.2, note: "" };
+  }
+  private inspect(): void {
+    this.measures = measureMeshes(this.robot, this.assets);
+    this.missing = [...meshNames(this.robot)].filter((m) => !this.measures.has(m));
+    this.findings = checkUp(this.robot, this.measures);
+  }
+  /** How far across the biggest part is. */
+  private size(): number {
+    return Math.max(0, ...this.robot.links.map((l) => { const b = boundsOf(l.shapes, this.measures); return b ? b.min.distanceTo(b.max) : 0; }));
+  }
+
+  private read(): string | null { try { return this.store?.getItem(SAVE_KEY) ?? null; } catch { return null; } }
+  private write(key: string, text: string): void { try { this.store?.setItem(key, text); } catch { /* private mode or full: carry on unsaved */ } }
+}
+
+/** After limits change, brings poses and step answers that used to be allowed back into range.
+ *  Answers that were already wrong are left for the person to see. */
+function fitToLimits(next: Doc, was: Robot, before: Context): boolean {
+  const xml = urdfOf(next);
+  if (xml === was.xml) return false;
+  const joints = drivenJoints(parseUrdf(xml));
+  let moved = false;
+  for (const pose of Object.values(next.poses)) for (const j of joints) {
+    if (pose[j.name] === undefined) continue;
+    const v = tidyShown(j, fromShown(j, pose[j.name]));
+    if (Math.abs(v - pose[j.name]) > 1e-9) { pose[j.name] = v; moved = true; }
+  }
+  for (const step of next.steps) {
+    const { fields } = snippetById(step.snippet), old = fields(before, step.values);
+    for (const f of fields({ joints, poses: next.poses }, step.values)) {
+      const v = step.values[f.key], o = old.find((x) => x.key === f.key);
+      if (f.kind !== "number" || o?.kind !== "number" || typeof v !== "number" || v < o.min || v > o.max) continue;
+      const fitted = Math.min(f.max, Math.max(f.min, v));
+      if (fitted !== v) { step.values[f.key] = fitted; moved = true; }
+    }
+  }
+  return moved;
+}
+
+/** Makes a document saved by any earlier version usable: what's missing or unusable gets its
+ *  starting value, and steps whose snippet is gone are dropped. Throws if the robot can't be read. */
+function repair(saved: Partial<Doc> | null): { doc: Doc; note: string } {
+  let source = saved?.source;
+  if (source?.kind === "preset") {
+    const vars = source.vars ?? {}, ok = (v: unknown, min: number, max: number) => typeof v === "number" && v >= min && v <= max;
+    source = { ...source, vars: Object.fromEntries(presetById(source.id).variables.map((v) => [v.key, ok(vars[v.key], v.min, v.max) ? vars[v.key] : v.value])) };
+  } else if (source?.kind === "import") source = { ...source, files: source.files ?? 0 };
+  else throw new Error("No robot was saved.");
+
+  const doc = docFor(source);
+  const isNumbers = (p: unknown) => !!p && typeof p === "object" && Object.values(p).every((v) => typeof v === "number");
+  if (saved!.poses) doc.poses = Object.fromEntries(Object.entries(saved!.poses).filter(([, p]) => isNumbers(p)));
+  if (typeof saved!.repeat === "boolean") doc.repeat = saved!.repeat;
+  if (saved!.speed! > 0 && saved!.speed! <= 1) doc.speed = saved!.speed!;
+  let dropped = 0;
+  if (Array.isArray(saved!.steps)) {
+    const ctx = { joints: drivenJoints(parseUrdf(urdfOf(doc))), poses: doc.poses };
+    const kind = (v: unknown) => (Array.isArray(v) ? "list" : typeof v);
+    doc.steps = saved!.steps.flatMap((s, i) => {
+      try {
+        const snippet = snippetById(s.snippet);
+        if (snippet.unfit(ctx)) throw new Error("unfit");
+        const values: Values = snippet.defaults(ctx);
+        for (const k of Object.keys(values)) if (kind(s.values?.[k]) === kind(values[k])) values[k] = s.values[k];
+        return [{ id: i + 1, snippet: s.snippet, values }];
+      } catch { dropped++; return []; }
+    });
+  }
+  return { doc, note: dropped ? `${dropped} step${dropped > 1 ? "s" : ""} from last time can't be used any more and ${dropped > 1 ? "were" : "was"} left out.` : "" };
+}

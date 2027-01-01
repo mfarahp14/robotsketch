@@ -5,17 +5,8 @@ import { measureMeshes } from "../src/meshes";
 import { PRESETS } from "../src/presets";
 import { type Shape, parseUrdf } from "../src/robot";
 import { boundsOf, estimate, principal } from "../src/solids";
+import { box as stl } from "./stl";
 
-/** A binary STL of a box from the origin corner, sized as given. */
-function stl(x: number, y: number, z: number): Uint8Array {
-  const c = (i: number) => [i & 1 ? x : 0, i & 2 ? y : 0, i & 4 ? z : 0];
-  const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
-  const faces = quads.flatMap(([a, b, d, e]) => [[a, b, d], [a, d, e]]);
-  const out = new DataView(new ArrayBuffer(84 + faces.length * 50));
-  out.setUint32(80, faces.length, true);
-  faces.forEach((f, i) => f.forEach((v, k) => c(v).forEach((n, m) => out.setFloat32(84 + i * 50 + 12 + k * 12 + m * 4, n, true))));
-  return new Uint8Array(out.buffer);
-}
 const files = new Map([["bot/m/arm.stl", stl(300, 40, 60)], ["bot/m/small.stl", stl(0.3, 0.04, 0.06)], ["bot/m/wheel.stl", stl(0.1, 0.03, 0.1)]]);
 const BOX = `<geometry><box size="0.1 0.1 0.1"/></geometry>`, SHAPES = `<visual>${BOX}</visual><collision>${BOX}</collision>`;
 const weight = (m: number, a: number, b = a, c = a) => `<inertial><mass value="${m}"/><inertia ixx="${a}" ixy="0" ixz="0" iyy="${b}" iyz="0" izz="${c}"/></inertial>`;
@@ -51,7 +42,7 @@ describe("check-up", () => {
     ["tilted axis", bot(GOOD, `<axis xyz="0.02 0 -0.9998"/>${LIMIT}`), ["tilt"]],
     ["a deliberate angle", bot(GOOD, `<axis xyz="0 0.5 0.8660254"/>${LIMIT}`), []],
     ["distances in millimetres", bot(GOOD, `<origin xyz="0 0 300"/>${AXIS}${LIMIT}`), ["distance"]],
-    ["missing 3D files", bot(mesh("gone.stl")), ["weight"]],
+    ["missing 3D files", bot(mesh("gone.stl")), ["weight", "files"]],
   ])("recognises %s", (_, xml, expected) => {
     const { r, m, found } = look(xml);
     expect(found.map((f) => f.id)).toEqual(expected);
