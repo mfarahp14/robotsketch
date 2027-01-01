@@ -109,12 +109,12 @@ body.dropping #stage { outline: 4px dashed #ff8a4c; outline-offset: -12px; }
 
 @media (max-width: 860px) {
   html, body { height: auto; }
+  html { scroll-padding-top: calc(44vh + 60px); } /* what gets focus or is added shows below the 3D view and tabs */
   main { display: block; }
   #stage { position: sticky; top: 0; z-index: 1; height: 44vh; }
   #side { display: block; border: 0; }
   #panel { overflow: visible; }
   #tabs { position: sticky; top: 44vh; z-index: 1; }
   #transport { padding: 8px 16px; }
-  .step { scroll-margin-top: calc(44vh + 60px); }
 }
 ::selection { background: #ffcfb3; color: var(--ink); }

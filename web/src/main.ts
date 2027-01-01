@@ -272,7 +272,7 @@ function posesSection() {
           attempt(() => {
             const name = $<HTMLInputElement>("pose-name").value.trim();
             if (!name) throw new Error("Give the pose a name first.");
-            const replaced = name in session.doc.poses;
+            const replaced = Object.hasOwn(session.doc.poses, name);
             change((d) => { d.poses = { ...d.poses, [name]: shown() }; });
             $<HTMLInputElement>("pose-name").value = "";
             notify(replaced ? `Updated "${name}".` : `Saved "${name}".`);
@@ -320,9 +320,9 @@ function programSection(found: string[][]) {
         const s = snippetById(step.snippet);
         return h("div", { className: "step", id: `step-${i}` },
           h("div", { className: "row" }, h("h3", {}, `${i + 1}. ${s.title}`),
-            iconButton(`s${step.id}-up`, "up", `Move step ${i + 1} up`, () => swap(i, i - 1), { className: "quiet", disabled: i === 0 }),
-            iconButton(`s${step.id}-down`, "down", `Move step ${i + 1} down`, () => swap(i, i + 1), { className: "quiet", disabled: i === session.doc.steps.length - 1 }),
-            iconButton(`s${step.id}-x`, "close", `Remove step ${i + 1}`, () => change((d) => { d.steps.splice(i, 1); }), { className: "quiet" })),
+            iconButton(`step-up-${step.id}`, "up", `Move step ${i + 1} up`, () => swap(i, i - 1), { className: "quiet", disabled: i === 0 }),
+            iconButton(`step-down-${step.id}`, "down", `Move step ${i + 1} down`, () => swap(i, i + 1), { className: "quiet", disabled: i === session.doc.steps.length - 1 }),
+            iconButton(`step-x-${step.id}`, "close", `Remove step ${i + 1}`, () => change((d) => { d.steps.splice(i, 1); }), { className: "quiet" })),
           h("div", { className: "pair" }, ...s.fields(session.ctx, step.values).map((f) => fieldView(step, f, (v) => edit(i, f.key, v)))),
           ...found[i].map((p) => h("p", { className: "bad" }, p)),
           session.low.has(i) && h("p", { className: "bad" }, "Part of the robot goes through the floor in this step. A real or simulated one would get stuck."));

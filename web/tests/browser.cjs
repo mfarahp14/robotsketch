@@ -105,11 +105,12 @@ async function main() {
   await tab("export"); check("a bad step stops the ROS export", await page.isDisabled("#export-ros"));
   await page.click("#undo"); await settle(); check("undo brings the export back", await page.isEnabled("#export-ros"));
   check("the project downloads", (await download("#export-ros")).name === "arm_robot.zip" && (await download("#export-urdf")).name === "arm.urdf");
-  await tab("program"); await page.click("#s1-x"); await settle(); await page.click("#s2-x"); await settle();
+  await tab("program"); await page.click("#step-x-1"); await settle(); await page.click("#step-x-2"); await settle();
   check("an empty program says so", (await count(".empty")) === 1);
   for (const id of ["move_joint", "scan", "pick_and_place"]) { await page.click(`#add-${id}`); await settle(); }
   await page.waitForTimeout(700);
   check("a step that's added comes into view", await page.evaluate(() => { const r = document.querySelector("#step-2").getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight - 100; }));
+  check("no two controls share an id", await page.evaluate(() => { const ids = [...document.querySelectorAll("[id]")].map((e) => e.id); return new Set(ids).size === ids.length; }));
   check("new steps are ready to play", await page.isEnabled("#play") && (await count("#panel .step .bad")) === 0);
 
   // wheels
