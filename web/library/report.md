@@ -12,7 +12,7 @@ Written by `npm run library`. 91 robots pass the app's import, check-up and ROS 
 | anymal_b | 12 | 22.1 MB | weight |  | stands |
 | anymal_c | 12 | 8.3 MB | inertia, twins, weight, collision |  | stands |
 | anymal_d | 14 | 4.4 MB | weight, collision |  | stands |
-| atlas_drc | 30 | 0.8 MB | weight, heavy, collision |  | held |
+| atlas_drc | 30 | 0.8 MB | weight, heavy, collision, strength |  | held |
 | atlas_v4 | 30 | 7.0 MB | misfit, collision, strength |  | held |
 | b1 | 12 | 39.7 MB | weight, misfit, collision, detailed |  | stands |
 | b2 | 12 | 20.5 MB | misfit |  | stands |
@@ -20,7 +20,7 @@ Written by `npm run library`. 91 robots pass the app's import, check-up and ROS 
 | barrett_hand | 8 | 1.3 MB | effort, heavy, detailed |  | held |
 | baxter | 15 | 21.0 MB | twins, collision, detailed |  | held |
 | berkeley_humanoid | 12 | 27.2 MB | inertia, collision |  | held |
-| big_yam | 8 | 13.5 MB | detailed, strength |  | held |
+| big_yam | 8 | 13.5 MB | strength, detailed | strength | held |
 | bolt | 6 | 1.1 MB | weight, detailed |  | held |
 | booster_t1 | 23 | 8.5 MB | twins, collision |  | held |
 | double_pendulum | 2 | 0.7 MB | effort, detailed, endless |  | held |
@@ -40,21 +40,21 @@ Written by `npm run library`. 91 robots pass the app's import, check-up and ROS 
 | iiwa14 | 7 | 6.6 MB | detailed |  | held |
 | iiwa7 | 7 | 12.6 MB | detailed |  | held |
 | jaxon | 37 | 38.3 MB | detailed, endless |  | held |
-| jvrc | 34 | 2.0 MB | strength |  | held |
+| jvrc | 34 | 2.0 MB | strength | strength | held |
 | laikago | 12 | 2.1 MB |  |  | stands |
 | leap_hand_v1 | 16 | 12.2 MB | detailed |  | held |
 | mini_cheetah | 12 | 3.9 MB | inertia, detailed, endless |  | stands |
 | minitaur | 16 | 0.0 MB | twins, misfit, collision, endless |  | stands |
 | n1 | 23 | 18.9 MB | collision, detailed |  | held |
-| oli | 31 | 18.0 MB | collision, strength |  | held |
+| oli | 31 | 18.0 MB | strength, collision | strength | held |
 | omx_f | 6 | 5.7 MB | weight, collision, detailed |  | held |
 | omx_l | 6 | 4.6 MB | detailed |  | held |
 | omy_3m | 6 | 18.4 MB | weight, collision |  | held |
 | omy_f3m | 7 | 19.0 MB | weight, collision |  | held |
-| omy_l100 | 7 | 4.1 MB | detailed |  | held |
+| omy_l100 | 7 | 4.1 MB | strength, detailed | strength | held |
 | open_manipulator_x | 5 | 4.1 MB | weight, collision, detailed |  | held |
 | panda | 8 | 10.6 MB | misfit |  | held |
-| pepper | 17 | 11.0 MB | weight, collision, strength |  | held |
+| pepper | 17 | 11.0 MB | strength, weight, collision | strength | held |
 | piper | 8 | 9.2 MB | detailed |  | held |
 | poppy_ergo_jr | 6 | 10.7 MB | weight, misfit, endless |  | held |
 | poppy_humanoid | 25 | 6.2 MB |  |  | held |

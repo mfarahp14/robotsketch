@@ -1,6 +1,6 @@
 // How a robot stands in the world and what it takes to hold itself up, worked out from its weights.
-import { Box3, Vector3 } from "three";
-import { type Joint, type Positions, type Robot, drivenJoints, forwardKinematics, restOf } from "./robot";
+import { Box3, type Matrix4, Vector3 } from "three";
+import { type DrivenJoint, type Joint, type Positions, type Robot, drivenJoints, forwardKinematics, restOf } from "./robot";
 import { type Measures, boundsOf } from "./solids";
 
 const GRAVITY = 9.81;
@@ -22,31 +22,41 @@ function spread(robot: Robot): Positions[] {
   })));
 }
 
-/** The most each joint has to push, over many positions. */
+/** The most each joint has to push, in the hardest position found for it. */
 export function effortNeeded(robot: Robot): Map<string, Effort> {
-  const driven = drivenJoints(robot), out = new Map(driven.map((j) => [j.name, { hold: 0, move: 0 }]));
+  const driven = drivenJoints(robot), above = new Map(robot.joints.map((j) => [j.child, j]));
   const carried = new Map(robot.links.map((l) => [l.name, [l]]));
   for (const j of [...robot.joints].reverse()) carried.get(j.parent)!.push(...carried.get(j.child)!); // children come after parents
-  for (const q of [rest(robot), ...spread(robot)]) {
-    const at = forwardKinematics(robot, q);
-    const loads = new Map(robot.links.map((l) => {
-      const i = l.inertial, m = i?.mass ?? 0;
-      return [l.name, { m: m > 0 ? m : 0, spin: m > 0 && i ? Math.max(0, i.ixx + i.iyy + i.izz) / 3 : 0, at: new Vector3(...(i?.pose.xyz ?? [0, 0, 0])).applyMatrix4(at.get(l.name)!) }];
-    }));
-    for (const j of driven) {
-      const frame = at.get(j.child)!, origin = new Vector3().setFromMatrixPosition(frame), axis = new Vector3(...j.axis).transformDirection(frame), slides = j.type === "prismatic";
-      let push = 0, inertia = 0;
-      for (const l of carried.get(j.child)!) {
-        const load = loads.get(l.name)!, force = new Vector3(0, 0, -GRAVITY * load.m), arm = load.at.clone().sub(origin);
-        push += slides ? axis.dot(force) : axis.dot(arm.clone().cross(force));
-        inertia += slides ? load.m : load.spin + load.m * (arm.lengthSq() - arm.dot(axis) ** 2);
-      }
-      const most = out.get(j.name)!, hold = Math.abs(push);
-      most.hold = Math.max(most.hold, hold);
-      most.move = Math.max(most.move, hold + inertia * Math.min(j.limit.velocity, slides ? BRISK.slide : BRISK.turn));
+  const push = (j: DrivenJoint, at: Map<string, Matrix4>): Effort => {
+    const frame = at.get(j.child)!, origin = new Vector3().setFromMatrixPosition(frame), axis = new Vector3(...j.axis).transformDirection(frame), slides = j.type === "prismatic";
+    let weight = 0, inertia = 0;
+    for (const { name, inertial: i } of carried.get(j.child)!) {
+      if (!i || !(i.mass > 0)) continue;
+      const arm = new Vector3(...i.pose.xyz).applyMatrix4(at.get(name)!).sub(origin), spin = Math.max(0, i.ixx + i.iyy + i.izz) / 3;
+      weight += GRAVITY * i.mass * (slides ? axis.z : axis.x * arm.y - axis.y * arm.x);
+      inertia += slides ? i.mass : spin + i.mass * (arm.lengthSq() - arm.dot(axis) ** 2);
     }
-  }
-  return out;
+    const hold = Math.abs(weight);
+    return { hold, move: hold + inertia * Math.min(j.limit.velocity, slides ? BRISK.slide : BRISK.turn) };
+  };
+  const tried = [rest(robot), ...spread(robot)].map((q) => ({ q, at: forwardKinematics(robot, q) }));
+  return new Map(driven.map((j) => {
+    let worst = tried[0].q, most = { hold: 0, move: 0 };
+    const weigh = (q: Positions, at = forwardKinematics(robot, q)) => {
+      const e = push(j, at), harder = e.move > most.move;
+      if (harder) worst = q;
+      most = { hold: Math.max(most.hold, e.hold), move: Math.max(most.move, e.move) };
+    };
+    for (const { q, at } of tried) weigh(q, at);
+    // Then turn each joint that matters to make it harder still: those it hangs from, and those it carries.
+    const matter = new Set(carried.get(j.child)!.map((l) => l.name));
+    for (let up = above.get(j.parent); up; up = above.get(up.parent)) matter.add(up.child);
+    for (const k of driven) if (matter.has(k.child)) {
+      const from = worst;
+      for (let i = 0; i <= 5; i++) weigh({ ...from, [k.name]: k.limit.lower + ((k.limit.upper - k.limit.lower) * i) / 5 });
+    }
+    return [j.name, most];
+  }));
 }
 /** A sensible motor strength for a joint that needs this much. */
 export function motorFor({ hold, move }: Effort): number {
