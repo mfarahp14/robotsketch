@@ -6,7 +6,7 @@ let noticeTimer = 0;
 export function notify(text: string): void {
   $("notice").textContent = text;
   clearTimeout(noticeTimer);
-  noticeTimer = window.setTimeout(() => { $("notice").textContent = ""; }, 7000);
+  noticeTimer = window.setTimeout(() => { $("notice").textContent = ""; }, Math.max(3500, text.length * 90)); // long enough to read
 }
 /** Runs an action and shows its error, if any, in words. */
 export async function attempt(action: () => unknown): Promise<void> {

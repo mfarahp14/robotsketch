@@ -103,7 +103,7 @@ a { color: var(--accent); }
 .gap { margin-top: 14px; }
 details summary { cursor: pointer; padding: 8px 0; font-size: 14px; }
 ul { margin: 0; padding-left: 20px; font-size: 14px; }
-#notice { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); padding: 12px 18px; border-radius: 10px; background: #fff; box-shadow: 0 4px 24px #0006; overflow-wrap: anywhere; }
+#notice { pointer-events: none; position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); padding: 12px 18px; border-radius: 10px; background: #fff; box-shadow: 0 4px 24px #0006; overflow-wrap: anywhere; }
 #notice:empty { display: none; }
 body.dropping #stage { outline: 4px dashed #ff8a4c; outline-offset: -12px; }
 
@@ -116,5 +116,6 @@ body.dropping #stage { outline: 4px dashed #ff8a4c; outline-offset: -12px; }
   #panel { overflow: visible; }
   #tabs { position: sticky; top: 44vh; z-index: 1; }
   #transport { padding: 8px 16px; }
+  #notice { bottom: auto; top: calc(44vh - 130px); width: max-content; } /* over the 3D view, clear of the controls */
 }
 ::selection { background: #ffcfb3; color: var(--ink); }
