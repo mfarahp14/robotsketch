@@ -129,7 +129,7 @@ async function main() {
   await page.click(`#real-${two.id}`); await page.waitForTimeout(400);
   check("a failed download says so and keeps the list", (await notice()).includes("couldn't be downloaded") && (await count("#find")) === 1, await notice());
   await page.fill("#find", ""); await page.click(`#real-${one.id}`); await page.waitForTimeout(400);
-  check("one click opens a real robot, with credit to its maker", (await page.textContent("#panel")).includes(one.licence) && (await page.textContent(".step.now b")) === one.title);
+  check("one click opens a real robot, with credit to its maker", (await page.textContent("#panel")).includes(one.licence) && (await page.textContent("#panel h2")) === one.title);
   await page.reload(); await page.waitForTimeout(600);
   check("its 3D files are fetched again after a reload", !(await page.textContent("#panel")).includes("couldn't be shown"));
   errors.splice(0, errors.length, ...errors.filter((e) => !e.includes("404"))); // the refusal above, which the browser logs by itself

@@ -98,29 +98,37 @@ const realOpen = () => { const s = session.doc.source; return s.kind === "import
 
 // ---------- drawing the panel ----------
 
-function robotSection() {
+/** An imported robot: what it is, how it's held and what's missing. */
+function importedSection() {
   const s = session.doc.source, known = realOpen();
-  return h("section", {}, h("h2", {}, "What does your robot look like?"),
+  if (s.kind !== "import") return null;
+  return h("section", {}, h("h2", {}, known?.title ?? session.robot.name),
     h("div", { className: "stack gap" },
-      h("div", { className: "pair stretch" }, ...PRESETS.map((p) => h("button", {
-        type: "button", id: `preset-${p.id}`, className: "choice", "aria-pressed": s.kind === "preset" && s.id === p.id,
-        onclick: () => { if (s.kind !== "preset" || s.id !== p.id) follow(session.openPreset(p.id)); },
-      }, h("b", {}, p.title), h("span", {}, p.blurb)))),
-      s.kind === "import" && h("div", { className: "step now" }, h("b", {}, known?.title ?? session.robot.name),
-        h("div", { className: "soft" }, `Imported: ${count(session.robot.links.length, "link")}, ${count(session.ctx.joints.length, "joint")} you can move${session.wheels ? `, drives on ${session.wheels.left.length + session.wheels.right.length} wheels` : ""}`)),
+      h("p", { id: "imported" }, `${count(session.robot.links.length, "part")}, ${count(session.ctx.joints.length, "joint")} you can move${session.wheels ? `, drives on ${session.wheels.left.length + session.wheels.right.length} wheels` : ""}.`),
       known && h("p", { className: "soft" }, `${known.maker ? `Made by ${known.maker}. ` : ""}Licence: ${known.licence}. `, h("a", { href: known.home, target: "_blank", rel: "noopener" }, "See the original files")),
-      s.kind === "import" && session.robot.root !== "world" && h("label", { className: "check" }, h("input", {
+      session.robot.root !== "world" && h("label", { className: "check" }, h("input", {
         id: "fixed", type: "checkbox", checked: session.doc.fixed, onchange: (e: Event) => change((d) => { d.fixed = (e.target as HTMLInputElement).checked; }),
       }), "Hold its base still"),
       twoLegged(session.robot) && h("p", { className: "soft" }, session.doc.fixed ? "Nothing here keeps a two-legged robot balanced, so it hangs in the air, as in a lab." : "Nothing here keeps a two-legged robot balanced, so it will fall over in a simulator."),
-      button("browse", `Browse ${real.length} real robots`, () => { browsing = true; toTop = true; render(); if (matchMedia?.("(pointer: fine)").matches) setTimeout(() => $("find").focus()); /* on a phone that would open the keyboard */ }),
-      h("div", { className: "row" },
-        button("open-files", "Import URDF", () => $("pick-files").click()), button("open-folder", "Import folder", () => $("pick-folder").click())),
-      h("p", { className: "soft" }, "If the robot uses 3D model files, import its whole folder or a zip."),
-      choices.length > 1 && h("div", { className: "stack" }, h("b", {}, "Which robot?"), ...choices.map((c, i) => button(`urdf-${i}`, c, () => openUrdf(c)))),
       session.missing.length > 0 && h("div", {}, h("p", { className: "bad" }, `${session.missing.length} 3D model${session.missing.length > 1 ? "s" : ""} couldn't be shown. Import the files below to add them (STL, DAE or OBJ).`),
         h("details", {}, h("summary", {}, "Show list"), h("ul", {}, ...session.missing.map((m) => h("li", {}, m)))))));
 }
+function chooseSection() {
+  const s = session.doc.source;
+  return h("section", {}, h("h2", {}, s.kind === "import" ? "Choose another robot" : "What does your robot look like?"),
+    h("div", { className: "stack gap" },
+      choices.length > 1 && h("div", { className: "stack" }, h("b", {}, "Which robot?"), ...choices.map((c, i) => button(`urdf-${i}`, c, () => openUrdf(c)))),
+      h("div", { className: "pair stretch" }, ...PRESETS.map((p) => h("button", {
+        type: "button", id: `preset-${p.id}`, className: "choice", "aria-pressed": s.kind === "preset" && s.id === p.id,
+        onclick: () => { if (s.kind === "preset" && s.id === p.id) return; toTop = true; follow(session.openPreset(p.id)); },
+      }, h("b", {}, p.title), h("span", {}, p.blurb)))),
+      button("browse", `Browse ${real.length} real robots`, () => { browsing = true; toTop = true; render(); if (matchMedia?.("(pointer: fine)").matches) setTimeout(() => $("find").focus()); /* on a phone that would open the keyboard */ }),
+      h("div", { className: "row" },
+        button("open-files", "Import URDF", () => $("pick-files").click()), button("open-folder", "Import folder", () => $("pick-folder").click())),
+      h("p", { className: "soft" }, "If the robot uses 3D model files, import its whole folder or a zip.")));
+}
+/** What's open comes first, unless there's a choice to make. */
+const robotTab = () => (session.doc.source.kind === "import" && choices.length < 2 ? [importedSection(), checkupSection(), chooseSection()] : [chooseSection(), importedSection(), checkupSection(), variablesSection()]);
 
 let sought = "", soughtKind = "";
 function librarySection() {
@@ -412,7 +420,7 @@ function draw(): void {
   const coming = fetching;
   $("loading").replaceChildren(...(coming ? [h("span", { id: "fetched", role: "status" }, arrived(coming)), button("fetch-stop", "Cancel", () => { fetching = null; render(); })] : []));
   const sections = [...{
-    robot: () => (browsing ? [librarySection()] : [robotSection(), checkupSection(), variablesSection()]), poses: () => [posesSection()],
+    robot: () => (browsing ? [librarySection()] : robotTab()), poses: () => [posesSection()],
     program: () => [programSection(found)], export: () => [exportSection(found)],
   }[tab](), nextButton()];
   drawTabs(found);

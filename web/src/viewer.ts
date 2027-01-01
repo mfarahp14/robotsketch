@@ -106,7 +106,7 @@ export class Viewer {
     }
     for (const [name, m] of forwardKinematics(this.robot, positions)) this.links.get(name)!.matrix.copy(m);
     this.body.updateMatrixWorld(true);
-    if (this.follows && this.outgrown()) this.fit(); else this.draw();
+    this.look();
   }
 
   /** Draws the way a robot with wheels will go. */
@@ -121,31 +121,29 @@ export class Viewer {
   fit(fresh = false): void {
     const box = new THREE.Box3().setFromObject(this.body);
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1));
-    const ball = box.getBoundingSphere(new THREE.Sphere());
-    const narrow = Math.min(1, this.camera.aspect);
-    const distance = (Math.max(ball.radius, 0.05) * 1.35) / (Math.sin((this.camera.fov * Math.PI) / 360) * narrow);
-    const from = fresh ? new THREE.Vector3(0.75, -1, 0.5) : this.camera.position.clone().sub(this.controls.target);
+    const centre = box.getCenter(new THREE.Vector3()), from = fresh ? new THREE.Vector3(0.75, -1, 0.5) : this.camera.position.clone().sub(this.controls.target);
+    const back = from.normalize(), right = new THREE.Vector3().crossVectors(this.camera.up, back).normalize(), up = new THREE.Vector3().crossVectors(back, right);
+    // Far enough back for every corner of its box to fit, with room to move.
+    const tall = Math.tan((this.camera.fov * Math.PI) / 360) * 0.72, wide = tall * this.camera.aspect;
+    const distance = Math.max(0.05, ...corners(box).map((c) => { c.sub(centre); return c.dot(back) + Math.max(Math.abs(c.dot(up)) / tall, Math.abs(c.dot(right)) / wide); }));
     // Robots in the wrong units can be 1000 times too big or small, and still need to be seen.
     this.camera.near = Math.min(0.005, distance / 100);
     this.camera.far = Math.max(500, distance * 20);
     this.camera.updateProjectionMatrix();
-    this.controls.target.copy(ball.center);
-    this.camera.position.copy(ball.center).add(from.normalize().multiplyScalar(distance));
+    this.controls.target.copy(centre);
+    this.camera.position.copy(centre).addScaledVector(back, distance);
     this.controls.update();
     this.follows = true;
     this.draw();
   }
   /** Whether the view steps back when the robot outgrows it. Stops once someone zooms or slides the view themselves. */
   private follows = true;
+  private look(): void { if (this.follows && this.outgrown()) this.fit(); else this.draw(); }
   private outgrown(): boolean {
-    const box = new THREE.Box3().setFromObject(this.body), p = new THREE.Vector3();
+    const box = new THREE.Box3().setFromObject(this.body);
     if (box.isEmpty()) return false;
     this.camera.updateMatrixWorld();
-    for (let i = 0; i < 8; i++) {
-      p.set(box[i & 1 ? "max" : "min"].x, box[i & 2 ? "max" : "min"].y, box[i & 4 ? "max" : "min"].z).project(this.camera);
-      if (Math.max(Math.abs(p.x), Math.abs(p.y)) > 1) return true;
-    }
-    return false;
+    return corners(box).some((c) => { c.project(this.camera); return Math.max(Math.abs(c.x), Math.abs(c.y)) > 1; });
   }
   /** A small picture of the robot alone, for the library's list. */
   portrait(width: number, height: number): string {
@@ -156,11 +154,7 @@ export class Viewer {
     eye.lookAt(c);
     // Zoom until the corners of its box just fit.
     eye.updateMatrixWorld(true);
-    let most = 0;
-    for (let i = 0; i < 8; i++) {
-      const p = new THREE.Vector3(box[i & 1 ? "max" : "min"].x, box[i & 2 ? "max" : "min"].y, box[i & 4 ? "max" : "min"].z).project(eye);
-      most = Math.max(most, Math.abs(p.x), Math.abs(p.y));
-    }
+    const most = Math.max(...corners(box).map((c) => { c.project(eye); return Math.max(Math.abs(c.x), Math.abs(c.y)); }));
     eye.zoom = 0.92 / most;
     eye.updateProjectionMatrix();
     const was = this.scene.background, size = this.renderer.getSize(new THREE.Vector2()), ratio = this.renderer.getPixelRatio();
@@ -183,10 +177,12 @@ export class Viewer {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.draw();
+    this.look();
   }
   private draw(): void { this.renderer.render(this.scene, this.camera); }
 }
+
+const corners = ({ min, max }: THREE.Box3) => [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => new THREE.Vector3(x, y, z))));
 
 /** Squares of 10 cm, a line every metre standing out. Drawn cell by cell: some graphics drivers drop long lines that pass behind the camera. */
 function floor(reach = 40): THREE.LineSegments {
