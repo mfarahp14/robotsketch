@@ -1,5 +1,6 @@
 // Starting robots. Each preset asks for its variables and answers with a URDF;
 // nothing else in the app knows which preset a robot came from.
+import { DENSITY, solidOf } from "./solids";
 
 export interface Variable { key: string; label: string; unit: string; min: number; max: number; step: number; value: number }
 export interface Preset {
@@ -11,8 +12,6 @@ export interface Preset {
 }
 
 const ORANGE = "0.95 0.42 0.12 1", DARK = "0.45 0.44 0.52 1", LIGHT = "0.86 0.86 0.88 1";
-/** kg/m3: roughly a 3D-printed part with some hardware in it. */
-const DENSITY = 600;
 const n = (v: number) => String(Number(v.toPrecision(9)));
 const xyz = (...v: number[]) => v.map(n).join(" ");
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -21,19 +20,9 @@ type Solid = { box: [number, number, number] } | { radius: number; length: numbe
 
 /** A link with one visible shape; collision and estimated mass follow from it. */
 function link(name: string, solid: Solid, at: [number, number, number], color: string): string {
-  let geometry: string, mass: number, i: [number, number, number];
-  if ("box" in solid) {
-    const [x, y, z] = solid.box;
-    geometry = `<box size="${xyz(x, y, z)}"/>`;
-    mass = DENSITY * x * y * z;
-    i = [(mass * (y * y + z * z)) / 12, (mass * (x * x + z * z)) / 12, (mass * (x * x + y * y)) / 12];
-  } else {
-    const { radius: r, length: l } = solid;
-    geometry = `<cylinder radius="${n(r)}" length="${n(l)}"/>`;
-    mass = DENSITY * Math.PI * r * r * l;
-    const side = (mass * (3 * r * r + l * l)) / 12;
-    i = [side, side, (mass * r * r) / 2];
-  }
+  const geometry = "box" in solid ? `<box size="${xyz(...solid.box)}"/>` : `<cylinder radius="${n(solid.radius)}" length="${n(solid.length)}"/>`;
+  const { volume, spread } = solidOf("box" in solid ? { kind: "box", size: solid.box } : { kind: "cylinder", ...solid });
+  const mass = DENSITY * volume, i = spread.map((s) => mass * s);
   const origin = `<origin xyz="${xyz(...at)}" rpy="0 0 0"/>`;
   return `
   <link name="${name}">

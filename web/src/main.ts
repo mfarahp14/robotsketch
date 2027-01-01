@@ -1,12 +1,15 @@
 import "./style.css";
 import type { Assets } from "./assets";
+import { type Finding, checkUp, fixAll } from "./checkup";
 import { dropped, picked, readFiles, save, zip } from "./files";
+import { measureMeshes, meshNames } from "./meshes";
 import { type Segment, sample, timeline, totalTime } from "./motion";
 import { PRESETS, type Variable, defaultsOf } from "./presets";
 import { starterPoses, starterSteps } from "./project";
 import { type Positions, type Robot, drivenJoints, fromShown, parseUrdf, restOf, tidyShown, unitOf } from "./robot";
 import { packageName, rosWorkspace } from "./ros/export";
 import { type Context, type Field, type Poses, SNIPPETS, type Step, type Values, problems, shownLimits, snippetById } from "./snippets";
+import type { Measures } from "./solids";
 import { Viewer } from "./viewer";
 
 // ---------- state ----------
@@ -41,7 +44,10 @@ let ctx: Context = { joints: drivenJoints(robot), poses: doc.poses };
 let segments: Segment[] = [];
 let positions: Positions = {};
 let assets: Assets = new Map();
+let measures: Measures = new Map();
 let missing: string[] = [];
+let findings: Finding[] = [];
+let pointedAt = ""; // the finding whose parts stand out on the robot
 let choices: string[] = []; // URDFs to pick from, when a folder holds several
 let chosenFiles: Assets = new Map();
 let past: Doc[] = [], future: Doc[] = [];
@@ -51,6 +57,14 @@ let viewer: Viewer | null = null;
 const rest = (): Positions => Object.fromEntries(ctx.joints.map((j) => [j.name, restOf(j)]));
 const allProblems = () => doc.steps.map((s) => problems(s, ctx));
 
+/** Draws the current robot and looks it over. */
+function inspect(refit: boolean): void {
+  viewer?.show(robot, assets, positions, refit);
+  measures = measureMeshes(robot, assets);
+  missing = [...meshNames(robot)].filter((m) => !measures.has(m));
+  findings = checkUp(robot, measures);
+  pointedAt = "";
+}
 /** Makes a changed document current. Throws, changing nothing, if its robot is invalid. */
 function adopt(next: Doc, newRobot: boolean): void {
   const xml = urdfOf(next);
@@ -65,9 +79,8 @@ function adopt(next: Doc, newRobot: boolean): void {
   if (!segments.length) playing = false;
   if (newRobot) { positions = rest(); now = 0; playing = false; }
   else positions = Object.fromEntries(ctx.joints.map((j) => [j.name, Math.min(j.limit.upper, Math.max(j.limit.lower, positions[j.name] ?? 0))]));
-  if (changed) {
-    viewer?.show(robot, assets, positions, newRobot).then((m) => { missing = m; render(); });
-  } else viewer?.pose(positions);
+  if (changed) inspect(newRobot);
+  else viewer?.pose(positions);
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(doc)); } catch { /* private mode or full: carry on unsaved */ }
   render();
 }
@@ -115,7 +128,7 @@ async function openFiles(files: { path: string; file: File }[]): Promise<void> {
     // Meshes picked on their own fill the gaps in the robot that's already open.
     if (missing.length && doc.source.kind === "import") {
       assets = new Map([...assets, ...all]);
-      missing = (await viewer?.show(robot, assets, positions, true)) ?? missing;
+      inspect(true);
       notify(missing.length ? "Some 3D models are still missing." : "All 3D models found.");
       render();
       return;
@@ -182,9 +195,40 @@ function robotSection() {
       h("p", { className: "soft" }, "If the robot uses 3D model files, import its whole folder or a zip."),
       choices.length > 1 && h("div", { className: "stack" }, h("b", {}, "Which robot?"), ...choices.map((c, i) => button(`urdf-${i}`, c, () => openUrdf(c)))),
       missing.length > 0 && h("div", {}, h("p", { className: "bad" }, `${missing.length} 3D model${missing.length > 1 ? "s" : ""} couldn't be shown. Import the files below to add them (STL, DAE or OBJ).`),
-        h("details", {}, h("summary", {}, "Show list"), h("ul", {}, ...missing.map((m) => h("li", {}, m))))),
-      robot.warnings.length > 0 && h("details", {}, h("summary", {}, `${robot.warnings.length} note${robot.warnings.length > 1 ? "s" : ""} about this robot`),
-        h("ul", {}, ...robot.warnings.map((w) => h("li", {}, w))))));
+        h("details", {}, h("summary", {}, "Show list"), h("ul", {}, ...missing.map((m) => h("li", {}, m)))))));
+}
+
+function checkupSection() {
+  if (doc.source.kind !== "import") return null; // the starting robots are right by construction
+  const fix = (xml: string, resized: boolean, said: string) => {
+    change((d) => { d.source = { kind: "import", xml }; });
+    if (resized) viewer?.fit();
+    notify(said);
+  };
+  const serious = findings.filter((f) => f.level === "breaks").length, easy = findings.filter((f) => f.fix && !f.fix.judgement);
+  return h("section", { id: "checkup" }, h("h2", {}, "Robot check-up"),
+    h("p", { className: "soft" }, findings.length
+      ? `${serious ? `${count(serious, "problem")} would break a physics simulation. ` : ""}${findings.length > serious ? `${count(findings.length - serious, "thing")} worth a look.` : ""}`
+      : "No problems found in the weights, sizes, collision shapes or joints. Only you can tell if the numbers match the real robot."),
+    h("div", { className: "stack" },
+      easy.length > 1 && button("fix-all", "Fix everything it can", () => {
+        const before = findings.length, done = fixAll(robot, measures);
+        fix(done, findings.some((f) => f.id === "scale"), "");
+        notify(`${before} found, ${findings.length} left. Undo brings the original back.`);
+      }, { className: "main" }),
+      ...findings.map((f) => h("div", { className: "step", id: `finding-${f.id}` },
+        h("h3", {}, f.title), h("p", { className: f.level === "breaks" ? "bad" : "soft" }, f.level === "breaks" ? "Breaks simulation" : "Worth a look"),
+        h("p", {}, f.why, f.waiting && ` ${f.waiting}`),
+        f.names.length > 4 ? h("details", {}, h("summary", {}, `Show all ${f.names.length}`), h("p", { className: "names" }, f.names.join(", "))) : h("p", { className: "names" }, f.names.join(", ")),
+        h("div", { className: "row" },
+          f.fix && button(`fix-${f.id}`, f.fix.label, () => fix(f.fix!.apply(), f.id === "scale", f.fix!.done)),
+          viewer && button(`point-${f.id}`, pointedAt === f.id ? "Stop showing" : "Show on robot", () => {
+            pointedAt = pointedAt === f.id ? "" : f.id;
+            viewer?.highlight(pointedAt ? f.links : []);
+            render();
+          }, { "aria-pressed": pointedAt === f.id })),
+        f.fix?.note && h("p", { className: "soft" }, f.fix.note))),
+      robot.warnings.length > 0 && h("details", {}, h("summary", {}, count(robot.warnings.length, "other note")), h("ul", {}, ...robot.warnings.map((w) => h("li", {}, w))))));
 }
 
 function variablesSection() {
@@ -323,7 +367,7 @@ function draw(): void {
   const typed = $<HTMLInputElement>("pose-name")?.value ?? "";
   const open = new Set([...document.querySelectorAll("#panel details[open] summary")].map((s) => s.textContent));
   const found = allProblems();
-  const sections = [robotSection(), variablesSection(), posesSection(), programSection(found), exportSection(found)];
+  const sections = [robotSection(), checkupSection(), variablesSection(), posesSection(), programSection(found), exportSection(found)];
   const top = $("panel").scrollTop;
   $("panel").replaceChildren(...sections.filter((s) => s !== null));
   $("panel").scrollTop = top;
@@ -347,7 +391,7 @@ function transport(): void {
   time.disabled = !segments.length;
   $("clock").textContent = `${now.toFixed(1)} / ${total.toFixed(1)} s`;
   const step = playing ? sample(segments, now)?.step : undefined;
-  document.querySelectorAll("#panel .step[id]").forEach((el, i) => el.classList.toggle("now", i === step));
+  document.querySelectorAll("#panel .step[id^=step-]").forEach((el, i) => el.classList.toggle("now", i === step));
 }
 function seek(t: number): void {
   now = t;

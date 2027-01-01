@@ -59,6 +59,12 @@ describe("reading URDFs", () => {
     [urdf(L("a", "b") + J("j", "a", "b", "revolute", `<limit lower="x" upper="1"/>`)), "not a number"],
   ])("explains what's wrong: %#", (xml, message) => expect(() => parseUrdf(xml)).toThrow(message));
 
+  it("puts up with a faulty XML header, and says where a real mistake is", () => {
+    const good = urdf(L("a"));
+    for (const head of [`<?xml version="0.0" ?>\n`, `\n\n<?xml version="1.0"?>\n`]) expect(parseUrdf(head + good).xml).toBe(good);
+    expect(() => parseUrdf(`<robot name="t">\n<link name="a"/>\n<link name=b/>\n</robot>`)).toThrow("near line 3");
+  });
+
   it("finds meshes by the end of their path", () => {
     const files = new Map(["bot/visual/arm.stl", "bot/collision/arm.stl"].map((p) => [p, new Uint8Array()]));
     expect(findAsset(files, "package://some_pkg/collision/arm.stl")).toBe("bot/collision/arm.stl");

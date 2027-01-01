@@ -10,7 +10,9 @@ export type Geometry =
   | { kind: "sphere"; radius: number }
   | { kind: "mesh"; filename: string; scale: Vec3 };
 export interface Shape { pose: Pose; geometry: Geometry; color: [number, number, number, number] | null }
-export interface Link { name: string; shapes: Shape[] }
+/** As written in the URDF: anything missing or unreadable is NaN, for the check-up to explain. */
+export interface Inertial { pose: Pose; mass: number; ixx: number; ixy: number; ixz: number; iyy: number; iyz: number; izz: number }
+export interface Link { name: string; shapes: Shape[]; collisions: Shape[]; inertial: Inertial | null }
 export interface Joint {
   name: string;
   type: string;
@@ -18,7 +20,8 @@ export interface Joint {
   child: string;
   pose: Pose;
   axis: Vec3;
-  limit: { lower: number; upper: number; velocity: number } | null; // radians or metres, per second
+  axisGiven: boolean;
+  limit: { lower: number; upper: number; velocity: number; effort: number } | null; // radians or metres, per second; N·m or N
   mimic: { joint: string; multiplier: number; offset: number } | null;
 }
 export interface Robot {
@@ -55,8 +58,18 @@ function poseOf(el: Element | undefined, where: string): Pose {
 }
 
 export function parseUrdf(xml: string): Robot {
-  const doc = new DOMParser().parseFromString(xml, "application/xml");
-  if (doc.getElementsByTagName("parsererror").length) throw new Error("This file isn't valid XML, so it can't be read as a URDF.");
+  const read = (text: string) => new DOMParser().parseFromString(text, "application/xml");
+  const broken = (d: Document) => d.getElementsByTagName("parsererror")[0];
+  let doc = read(xml);
+  if (broken(doc)) {
+    // Many robots that work elsewhere have a faulty <?xml ...?> line. It says nothing about the robot, so drop it.
+    xml = xml.replace(/<\?xml\s[^>]*>/, "").trimStart();
+    doc = read(xml);
+  }
+  if (broken(doc)) {
+    const line = /line (?:number )?(\d+)/i.exec(broken(doc).textContent ?? "")?.[1] ?? /^(\d+):\d+/.exec(broken(doc).textContent ?? "")?.[1];
+    throw new Error(`This file isn't valid XML, so it can't be read as a URDF.${line ? ` The trouble is near line ${line}.` : ""}`);
+  }
   const top = doc.documentElement;
   if (top.tagName !== "robot") throw new Error("This isn't a URDF: it has no <robot> at the top.");
   if ([...doc.getElementsByTagName("*")].some((e) => e.tagName.startsWith("xacro:"))) {
@@ -76,20 +89,31 @@ export function parseUrdf(xml: string): Robot {
   const links = kids(top, "link").map((el): Link => {
     const name = el.getAttribute("name") ?? "";
     const where = `Link "${name}"`;
-    const shapes: Shape[] = [];
-    for (const v of kids(el, "visual")) {
+    const read = (tag: string) => kids(el, tag).flatMap((v): Shape[] => {
       const g = kid(v, "geometry")?.children[0];
-      let geometry: Geometry | null = null;
+      let geometry: Geometry;
       if (g?.tagName === "box") geometry = { kind: "box", size: vec(g.getAttribute("size"), [0, 0, 0], where) };
       else if (g?.tagName === "cylinder") {
         geometry = { kind: "cylinder", radius: num(g.getAttribute("radius"), 0, where), length: num(g.getAttribute("length"), 0, where) };
       } else if (g?.tagName === "sphere") geometry = { kind: "sphere", radius: num(g.getAttribute("radius"), 0, where) };
       else if (g?.tagName === "mesh") {
         geometry = { kind: "mesh", filename: g.getAttribute("filename") ?? "", scale: vec(g.getAttribute("scale"), [1, 1, 1], where) };
-      } else warnings.push(`${where} has a shape this tool can't draw. It's kept in the exported file.`);
-      if (geometry) shapes.push({ pose: poseOf(kid(v, "origin"), where), geometry, color: readColor(kid(v, "material")) });
-    }
-    return { name, shapes };
+      } else {
+        if (tag === "visual") warnings.push(`${where} has a shape this tool can't draw. It's kept in the exported file.`);
+        return [];
+      }
+      return [{ pose: poseOf(kid(v, "origin"), where), geometry, color: readColor(kid(v, "material")) }];
+    });
+    const mass = kid(el, "inertial"), inertia = kid(mass, "inertia");
+    const loose = (e: Element | undefined, key: string) => parseFloat(e?.getAttribute(key) ?? "");
+    const i = (key: string) => loose(inertia, key);
+    return {
+      name, shapes: read("visual"), collisions: read("collision"),
+      inertial: mass ? {
+        pose: poseOf(kid(mass, "origin"), where), mass: loose(kid(mass, "mass"), "value"),
+        ixx: i("ixx"), ixy: i("ixy"), ixz: i("ixz"), iyy: i("iyy"), iyz: i("iyz"), izz: i("izz"),
+      } : null,
+    };
   });
 
   const joints = kids(top, "joint").map((el): Joint => {
@@ -109,7 +133,7 @@ export function parseUrdf(xml: string): Robot {
           velocity = FALLBACK_SPEED[type];
           warnings.push(`${where} has no speed limit. Using a slow ${velocity} ${type === "revolute" ? "rad/s" : "m/s"}.`);
         }
-        limit = { lower: num(lim.getAttribute("lower"), 0, where), upper: num(lim.getAttribute("upper"), 0, where), velocity };
+        limit = { lower: num(lim.getAttribute("lower"), 0, where), upper: num(lim.getAttribute("upper"), 0, where), velocity, effort: num(lim.getAttribute("effort"), 0, where) };
         if (limit.upper <= limit.lower) warnings.push(`${where} has no room to move between its limits, so snippets can't use it.`);
       }
     } else if (type === "continuous") {
@@ -123,6 +147,7 @@ export function parseUrdf(xml: string): Robot {
       parent: kid(el, "parent")?.getAttribute("link") ?? "",
       child: kid(el, "child")?.getAttribute("link") ?? "",
       pose: poseOf(kid(el, "origin"), where),
+      axisGiven: !!kid(el, "axis")?.getAttribute("xyz")?.trim(),
       axis: (len < 1e-9 ? [1, 0, 0] : axis.map((a) => a / len)) as Vec3,
       mimic: mim ? {
         joint: mim.getAttribute("joint") ?? "",
