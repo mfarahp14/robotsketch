@@ -48,7 +48,7 @@ const presetSource = (id: string): Doc["source"] => ({ kind: "preset", id, vars:
 
 /** The poses and steps any robot opens with. */
 function starter(robot: Robot, measures: Measures, fixed: boolean): Pick<Doc, "poses" | "steps"> {
-  const poses = starterPoses(robot, measures, fixed), ctx = contextOf(robot, poses, measures, fixed), steps = starterSteps(ctx);
+  const poses = starterPoses(robot, measures, fixed), ctx = contextOf(robot, poses, measures, fixed), steps = starterSteps(ctx, robot, fixed);
   const moves = steps.map((s) => snippetById(s.snippet).plan(s.values, ctx)), low = stepsUnderFloor(robot, measures, fixed, timeline(robot, moves, 0.5, typeof ctx.wheels === "string" ? null : ctx.wheels));
   return { poses, steps: steps.filter((_, i) => !low.has(i)) };
 }

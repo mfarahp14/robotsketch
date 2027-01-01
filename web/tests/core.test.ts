@@ -104,7 +104,7 @@ describe.each(PRESETS)("snippets on the $id preset", (preset) => {
     expect(robot.warnings).toEqual([]);
     const ctx = contextOf(robot, starterPoses(robot), new Map(), looksFixed(robot));
     for (const s of SNIPPETS.filter((s) => !s.unfit(ctx))) expect(problems({ id: 1, snippet: s.id, values: s.defaults(ctx) }, ctx)).toEqual([]);
-    const segs = timeline(robot, starterSteps(ctx).map((s) => snippetById(s.snippet).plan(s.values, ctx)), 0.5, typeof ctx.wheels === "string" ? null : ctx.wheels);
+    const segs = timeline(robot, starterSteps(ctx, robot, true).map((s) => snippetById(s.snippet).plan(s.values, ctx)), 0.5, typeof ctx.wheels === "string" ? null : ctx.wheels);
     for (const seg of segs) for (const j of ctx.joints) {
       expect(seg.to[j.name]).toBeGreaterThanOrEqual(j.limit.lower - 1e-9);
       expect(seg.to[j.name]).toBeLessThanOrEqual(j.limit.upper + 1e-9);

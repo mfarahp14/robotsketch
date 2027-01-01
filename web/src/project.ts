@@ -10,6 +10,9 @@ import { findWheels } from "./wheels";
 export const contextOf = (robot: Robot, poses: Poses, measures: Measures, fixed: boolean): Context =>
   ({ joints: drivenJoints(robot), poses, wheels: findWheels(robot, measures, fixed) });
 
+/** Stands on legs that nothing holds up, so moving one joint far tips it over, or strains against the floor. */
+const onLegs = (robot: Robot, fixed: boolean) => !fixed && robot.joints.length >= 4;
+
 export function starterPoses(robot: Robot, measures: Measures = new Map(), fixed = true): Poses {
   const joints = drivenJoints(robot);
   if (!joints.length) return {};
@@ -17,7 +20,7 @@ export function starterPoses(robot: Robot, measures: Measures = new Map(), fixed
   /** Part of the way from home to a fraction of each joint's range. */
   const toward = (j: DrivenJoint, fraction: number, part: number) => tidyShown(j, fromShown(j, home[j.name] + (partWay(j, fraction) - home[j.name]) * part));
   // Most of the way through every joint's range looks lively. Robots on legs fall over if they do that, so they only bend a little.
-  const lively = Object.fromEntries(joints.map((j) => [j.name, fixed || robot.joints.length < 4 ? partWay(j, 0.7) : toward(j, 0.7, 0.25)]));
+  const lively = Object.fromEntries(joints.map((j) => [j.name, onLegs(robot, fixed) ? toward(j, 0.7, 0.25) : partWay(j, 0.7)]));
   const height = standing(robot, measures, fixed), touches = fixed && underFloor(robot, measures, height, undefined, -0.01); // some rest right on it
   const clear = (pose: Record<string, number>) => [0.2, 0.4, 0.6, 0.8, 1].every((part) =>
     !underFloor(robot, measures, height, Object.fromEntries(joints.map((j) => [j.name, fromShown(j, home[j.name] + (pose[j.name] - home[j.name]) * part)])), touches ? 0.005 : -0.01));
@@ -45,9 +48,9 @@ export function stepsUnderFloor(robot: Robot, measures: Measures, fixed: boolean
   }
   return out;
 }
-export function starterSteps(ctx: Context): Step[] {
+export function starterSteps(ctx: Context, robot: Robot, fixed: boolean): Step[] {
   // Something that drives starts by driving.
-  const steps = ["drive_shape", "play_sequence", "sweep"].map(snippetById).filter((s) => !s.unfit(ctx)).map((s, i) => ({ id: i + 1, snippet: s.id, values: s.defaults(ctx) }));
+  const steps = ["drive_shape", "play_sequence", "sweep"].map(snippetById).filter((s) => !s.unfit(ctx) && !(s.id === "sweep" && typeof ctx.wheels === "string" && onLegs(robot, fixed))).map((s, i) => ({ id: i + 1, snippet: s.id, values: s.defaults(ctx) }));
   // Robots start at home, so go somewhere else first. Ending stretched out makes the sweep easy to see.
   for (const s of steps) if (s.snippet === "play_sequence" && ctx.poses.reach) s.values.poses = ["reach", "home", "reach"];
   return steps;

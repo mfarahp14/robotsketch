@@ -91,7 +91,8 @@ const sized = new WeakMap<Robot, { measures: Measures; boxes: Map<string, Box3 |
 /** The box around each link, in its own frame: around what collides, or what's seen if that can't be measured. */
 function boxesOf(robot: Robot, measures: Measures): Map<string, Box3 | null> {
   let known = sized.get(robot);
-  if (known?.measures !== measures) sized.set(robot, known = { measures, boxes: new Map(robot.links.map((l) => [l.name, (l.collisions.length ? boundsOf(l.collisions, measures) : null) ?? boundsOf(l.shapes, measures)])) });
+  if (known?.measures !== measures) sized.set(robot, known = { measures, boxes: new Map(robot.links.map((l) => [l.name, (l.collisions.length ? boundsOf(l.collisions, measures) : null) ?? boundsOf(l.shapes, measures)
+    ?? (l.collisions.length || l.shapes.length ? new Box3(new Vector3(), new Vector3()) : null)])) }); // a part that can't be measured is still somewhere
   return known!.boxes;
 }
 /** The space the robot takes up in these positions, or at rest. Null if nothing about it can be measured. */
@@ -106,7 +107,7 @@ export function standing(robot: Robot, measures: Measures, fixed: boolean): numb
   const all = spaceOf(robot, measures), low = all?.min.z ?? 0;
   if (!fixed) return -low;
   const { base } = limbsOf(robot), foot = spaceOf(robot, measures, undefined, (l) => base.has(l))?.min.z ?? 0;
-  const hangs = all && foot - low > 0.3 * all.getSize(new Vector3()).length();
+  const hangs = all && (twoLegged(robot) || foot - low > 0.3 * all.getSize(new Vector3()).length());
   if (!hangs) return Math.max(0, -low);
   return 0.05 - 1.1 * Math.min(0, low, ...spread(robot).map((q) => spaceOf(robot, measures, q)!.min.z)); // clear of the floor, not just touching
 }

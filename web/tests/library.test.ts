@@ -89,6 +89,12 @@ describe("real robots' habits", () => {
     expect(xml).not.toContain("p3d");
     expect(xml).toContain("gz-sim-imu-system");
   });
+  it("gives sensors with the same name different ones", () => {
+    const robot = parseUrdf(`<robot name="r">${link("a")}<gazebo reference="a"><sensor name="eye" type="camera"/><sensor name="eye" type="depth"/></gazebo></robot>`);
+    const { xml } = urdfForRos({ robot, assets: new Map(), measures: new Map(), fixed: true }, "r_robot", null);
+    expect(xml).toContain('name="eye"');
+    expect(xml).toContain('name="eye_2"');
+  });
   it("spots a part with no thickness at all in its inertia", () => {
     const needle = `<inertial><mass value="1"/><inertia ixx="1e-20" iyy="1e-3" izz="1e-3" ixy="0" ixz="0" iyz="0"/></inertial>`;
     expect(checkUp(parseUrdf(`<robot name="r">${link("a", needle)}</robot>`), new Map()).some((f) => f.id === "inertia")).toBe(true);

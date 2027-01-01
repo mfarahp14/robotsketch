@@ -52,6 +52,14 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
   const raised = fixed ? standing(robot, measures, true) : 0, height = fixed ? 0 : 0.01 - low;
   const xml = edit(robot.xml, (x) => {
     for (const el of [...x.all("ros2_control"), ...x.all("plugin")]) if (isOldMotors(el) || isOldPlugin(el)) el.remove();
+    const sensors = new Set<string>(); // Gazebo joins parts that are fixed together, and then refuses two sensors with one name
+    for (const el of x.all("sensor")) {
+      const name = el.getAttribute("name") ?? "sensor";
+      let free = name;
+      for (let i = 2; sensors.has(free); i++) free = `${name}_${i}`;
+      if (free !== name) el.setAttribute("name", free);
+      sensors.add(free);
+    }
     for (const el of x.all("mesh")) {
       const path = findAsset(assets, el.getAttribute("filename") ?? "");
       if (!path) continue;
