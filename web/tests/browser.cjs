@@ -91,6 +91,8 @@ async function main() {
   check("tapping a part chooses it", other !== first, other);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   await page.locator("#hand-0").fill("30"); await page.fill("#pose-name", "wave hi"); await page.click("#pose-save"); await settle();
+  await page.click("#pose-save"); await settle(); check("a pose without a name gets one", (await page.textContent("#pose-3")) === "pose 1" && (await page.getAttribute("#pose-name", "placeholder")) === "pose 2");
+  await page.click("#undo"); await settle();
   check("a pose is saved", (await page.textContent("#pose-2")) === "wave hi");
   await page.reload(); await page.waitForSelector("#play:enabled"); await tab("poses");
   check("work survives a reload", (await count("#pose-2")) === 1);

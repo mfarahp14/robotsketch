@@ -54,6 +54,8 @@ export function posesTab(app: App) {
 
   function posesSection() {
     if (!session.ctx.joints.length) return h("section", {}, h("h2", {}, "Poses"), h("p", {}, "This robot has no joints with limits, so there is nothing to pose."));
+    let free = "";
+    for (let n = 1; !free; n++) if (!Object.hasOwn(session.doc.poses, `pose ${n}`)) free = `pose ${n}`;
     const shown = () => Object.fromEntries(session.ctx.joints.map((j) => [j.name, tidyShown(j, player.positions[j.name])]));
     return h("section", {}, h("h2", {}, "Poses"), h("p", { className: "soft" }, "Move the robot how you want it, then save the pose to use in your program."),
       h("div", { className: "stack" },
@@ -75,15 +77,14 @@ export function posesTab(app: App) {
           className: "row", onsubmit: (e: Event) => {
             e.preventDefault();
             attempt(() => {
-              const name = $<HTMLInputElement>("pose-name").value.trim();
-              if (!name) throw new Error("Give the pose a name first.");
+              const name = $<HTMLInputElement>("pose-name").value.trim() || free;
               const replaced = Object.hasOwn(session.doc.poses, name);
               change((d) => { d.poses = { ...d.poses, [name]: shown() }; });
               $<HTMLInputElement>("pose-name").value = "";
               notify(replaced ? `Updated "${name}".` : `Saved "${name}".`);
             });
           },
-        }, h("input", { id: "pose-name", type: "text", placeholder: "Pose name", "aria-label": "Pose name", maxlength: 40, style: "flex:1;width:auto" }),
+        }, h("input", { id: "pose-name", type: "text", placeholder: free, "aria-label": "Pose name", maxlength: 40, style: "flex:1;width:auto" }),
           h("button", { type: "submit", id: "pose-save" }, "Save pose")),
         h("div", { className: "row" }, ...Object.entries(session.doc.poses).map(([name, pose], i) => h("span", { className: "chip" },
           button(`pose-${i}`, name, () => {
