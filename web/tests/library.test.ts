@@ -5,6 +5,7 @@ import { KINDS, LIBRARY, download } from "../src/library";
 import { collidable } from "../src/meshes";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { parseUrdf } from "../src/robot";
+import { urdfForRos } from "../src/ros/export";
 import { looksFixed, twoLegged } from "../src/stance";
 
 describe("the library", () => {
@@ -81,5 +82,15 @@ describe("real robots' habits", () => {
     const r = parseUrdf(`<robot name="r">${["world", "a", "b"].map((n) => link(n)).join("")}<joint name="f" type="floating"><parent link="world"/><child link="a"/></joint>${joint("j", "a", "b", fine)}</robot>`);
     expect([r.root, r.links.length, r.warnings]).toEqual(["a", 2, []]);
     expect(parseUrdf(r.xml).root).toBe("a");
+  });
+  it("leaves out plugins only the old Gazebo had", () => {
+    const robot = parseUrdf(`<robot name="r">${link("a")}<gazebo><plugin filename="libgazebo_ros_p3d.so" name="p"/><plugin filename="gz-sim-imu-system" name="i"/></gazebo></robot>`);
+    const { xml } = urdfForRos({ robot, assets: new Map(), measures: new Map(), fixed: true }, "r_robot", null);
+    expect(xml).not.toContain("p3d");
+    expect(xml).toContain("gz-sim-imu-system");
+  });
+  it("spots a part with no thickness at all in its inertia", () => {
+    const needle = `<inertial><mass value="1"/><inertia ixx="1e-20" iyy="1e-3" izz="1e-3" ixy="0" ixz="0" iyz="0"/></inertial>`;
+    expect(checkUp(parseUrdf(`<robot name="r">${link("a", needle)}</robot>`), new Map()).some((f) => f.id === "inertia")).toBe(true);
   });
 });

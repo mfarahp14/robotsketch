@@ -40,6 +40,9 @@ const float = (v: number) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 const isOldMotors = (el: Element) => el.tagName === "ros2_control"
   || (el.tagName === "plugin" && /ros2?_control/.test(`${el.getAttribute("filename")} ${el.getAttribute("name")}`));
 
+/** Plugins for the old Gazebo. The new one has none of them, and some robots don't load at all with them in. */
+const isOldPlugin = (el: Element) => el.tagName === "plugin" && /gazebo/i.test(el.getAttribute("filename") ?? "");
+
 export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "poses" | "steps" | "repeat" | "speed">, pkg: string, wheels: Wheels | null):
   { xml: string; meshes: Map<string, Uint8Array>; root: string; height: number; view: View } {
   const meshes = new Map<string, Uint8Array>();
@@ -48,7 +51,7 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
   const bolt = fixed && !robot.links.some((l) => l.name === "world");
   const raised = fixed ? standing(robot, measures, true) : 0, height = fixed ? 0 : 0.01 - low;
   const xml = edit(robot.xml, (x) => {
-    for (const el of [...x.all("ros2_control"), ...x.all("plugin")]) if (isOldMotors(el)) el.remove();
+    for (const el of [...x.all("ros2_control"), ...x.all("plugin")]) if (isOldMotors(el) || isOldPlugin(el)) el.remove();
     for (const el of x.all("mesh")) {
       const path = findAsset(assets, el.getAttribute("filename") ?? "");
       if (!path) continue;

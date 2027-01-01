@@ -326,7 +326,7 @@ function factorFor(longest: number): number {
 /** No real object has this inertia: each axis must be positive, and no more than the other two together. */
 function impossible(i: Inertial): boolean {
   const [low, mid, high] = principal(i);
-  return !(low > 0) || !(low + mid >= high * (1 - 1e-7)); // also true when a value is missing; Gazebo allows no more slack than this
+  return !(low > high * 1e-6) || !(low + mid >= high * (1 - 1e-7)); // also true when a value is missing. Gazebo allows no more slack, and refuses perfect needles
 }
 /** Possible, but not for a part of this size: usually wrong units, or values copied from elsewhere. */
 function unlikely(l: Link, measures: Measures): boolean {
