@@ -33,6 +33,7 @@ class Robot:
         goal = {**at, **targets}
         log.append({"to": goal, "distance": 0, "turn": 0, "duration": motion.safe_duration(joints, at, goal, seconds, 0.5)})
         at = goal
+    def wait(self, seconds): log.append({"to": at, "distance": 0, "turn": 0, "duration": seconds})
     def drive(self, distance, seconds): self.roll(distance, 0, seconds)
     def turn(self, angle, seconds): self.roll(0, math.radians(angle), seconds)
     def roll(self, distance, turn, seconds):

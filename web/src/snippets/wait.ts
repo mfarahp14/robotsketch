@@ -1,8 +1,8 @@
-import { type Snippet, needsJoint, seconds } from "./types";
+import { type Snippet, seconds } from "./types";
 
 export const wait: Snippet = {
   id: "wait", title: "Wait", blurb: "Hold still for a while",
-  unfit: needsJoint,
+  unfit: () => null,
   defaults: () => ({ seconds: 1 }),
   fields: () => [seconds("Wait for")],
   plan: (v) => [{ targets: {}, seconds: v.seconds as number }],
@@ -10,7 +10,7 @@ export const wait: Snippet = {
     name: "wait",
     source: `def wait(robot, seconds):
     """Hold still."""
-    robot.move_to({}, seconds)
+    robot.wait(seconds)
 `,
     args: (v) => ({ seconds: v.seconds }),
   },

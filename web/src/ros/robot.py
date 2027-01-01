@@ -94,8 +94,7 @@ class Robot:
         point.time_from_start.nanosec = int((duration % 1) * 1e9)
         goal.trajectory.points = [point]
 
-        what = f"Moving to {', '.join(f'{n} {v:g}' for n, v in targets.items())} in" if targets else "Waiting"
-        self._log(f"{what} {duration:.1f} s")
+        self._log(f"Moving to {', '.join(f'{n} {v:g}' for n, v in targets.items())} in {duration:.1f} s")
         sent = self._controller.send_goal_async(goal)
         self._goal = self._finish(sent)
         if not self._goal.accepted:
@@ -174,6 +173,7 @@ class Robot:
 
     def wait(self, seconds):
         """Do nothing for a while, in the simulation's time if there is one."""
+        self._log(f"Waiting {seconds:g} s")
         until = self._node.get_clock().now() + Duration(seconds=seconds)
         while self._node.get_clock().now() < until:
             rclpy.spin_once(self._node, timeout_sec=0.02)

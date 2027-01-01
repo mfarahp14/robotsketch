@@ -1,5 +1,5 @@
 import type { Move } from "../motion";
-import { type Snippet, needsJoint, partWay, seconds, shownLimits, times } from "./types";
+import { type Snippet, byName, needsJoint, partWay, rangeOf, seconds, times } from "./types";
 
 export const sweep: Snippet = {
   id: "sweep", title: "Sweep a joint", blurb: "Swing one joint back and forth",
@@ -9,8 +9,7 @@ export const sweep: Snippet = {
     return { joint: j.name, start: partWay(j, 0.35), end: partWay(j, 0.65), seconds: 1.5, times: 2 };
   },
   fields: (ctx, v) => {
-    const j = ctx.joints.find((x) => x.name === v.joint);
-    const range = j ? shownLimits(j) : { min: -Infinity, max: Infinity, step: 1, unit: "" };
+    const range = rangeOf(byName(ctx, v.joint));
     return [
       { key: "joint", label: "Joint", kind: "joint" },
       { key: "start", label: "Between", kind: "number", ...range },

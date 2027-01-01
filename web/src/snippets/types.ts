@@ -14,7 +14,7 @@ export type Values = Record<string, string | number | string[]>;
 
 /** One blank in a snippet. The form, the checks and the error messages all come from this. */
 export type Field = { key: string; label: string } & (
-  | { kind: "joint" }
+  | { kind: "joint"; not?: string } // `not`: the answer that has to be another joint
   | { kind: "number"; min: number; max: number; step: number; unit: string; whole?: boolean }
   | { kind: "pose" }
   | { kind: "poses" } // an ordered list
@@ -50,6 +50,9 @@ export function shownLimits(j: DrivenJoint): { min: number; max: number; step: n
     step: 1 / k, unit: unitOf(j),
   };
 }
+export const byName = (ctx: Context, name: unknown) => ctx.joints.find((j) => j.name === name);
+/** The numbers a joint can be at. Any at all, for one that isn't there: that is a problem of its own. */
+export const rangeOf = (j: DrivenJoint | undefined) => (j ? shownLimits(j) : { min: -Infinity, max: Infinity, step: 1, unit: "" });
 /** A point part-way through a joint's range, as a tidy number. */
 export function partWay(j: DrivenJoint, fraction: number): number {
   const { min, max, step } = shownLimits(j);

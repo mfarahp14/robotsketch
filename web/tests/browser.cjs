@@ -107,6 +107,10 @@ async function main() {
   check("the project downloads", (await download("#export-ros")).name === "arm_robot.zip" && (await download("#export-urdf")).name === "arm.urdf");
   await tab("program"); await page.click("#s1-x"); await settle(); await page.click("#s2-x"); await settle();
   check("an empty program says so", (await count(".empty")) === 1);
+  for (const id of ["move_joint", "scan", "pick_and_place"]) { await page.click(`#add-${id}`); await settle(); }
+  await page.waitForTimeout(700);
+  check("a step that's added comes into view", await page.evaluate(() => { const r = document.querySelector("#step-2").getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight - 100; }));
+  check("new steps are ready to play", await page.isEnabled("#play") && (await count("#panel .step .bad")) === 0);
 
   // wheels
   check("a bolted arm isn't offered driving", (await count("#add-drive")) === 0);

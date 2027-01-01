@@ -10,7 +10,7 @@ import { type DrivenJoint, type Vec3, fromShown, tidyShown, unitOf } from "./rob
 import { Vector3 } from "three";
 import { packageName, rosWorkspace } from "./ros/export";
 import { type Change, type Doc, Session, type Store } from "./session";
-import { type Field, SNIPPETS, type Step, type Values, shownLimits, snippetById } from "./snippets";
+import { type Field, SNIPPETS, type Step, type Values, answer, shownLimits, snippetById } from "./snippets";
 import { middleOf, spaceOf, standing, twoLegged } from "./stance";
 import { along, movers } from "./reach";
 import { Viewer } from "./viewer";
@@ -303,7 +303,7 @@ function fieldView(step: Step, f: Field, set: (v: Values[string]) => void) {
 }
 
 function programSection(found: string[][]) {
-  const edit = (i: number, key: string, v: Values[string]) => change((d) => { d.steps[i].values[key] = v; });
+  const edit = (i: number, key: string, v: Values[string]) => change((d) => answer(d.steps[i], key, v, session.ctx));
   const swap = (i: number, k: number) => change((d) => { [d.steps[i], d.steps[k]] = [d.steps[k], d.steps[i]]; });
   const unfit = SNIPPETS.filter((s) => s.unfit(session.ctx));
   const out = h("output", {}, `${Math.round(session.doc.speed * 100)}%`);
@@ -330,7 +330,7 @@ function programSection(found: string[][]) {
       h("h3", { className: "gap" }, "Add a snippet"),
       ...SNIPPETS.filter((s) => !s.unfit(session.ctx)).map((s) => h("button", {
         type: "button", id: `add-${s.id}`, className: "choice",
-        onclick: () => change((d) => { d.steps.push({ id: Math.max(0, ...d.steps.map((x) => x.id)) + 1, snippet: s.id, values: s.defaults(session.ctx) }); }),
+        onclick: () => change((d) => { d.steps.push({ id: Math.max(0, ...d.steps.map((x) => x.id)) + 1, snippet: s.id, values: s.defaults(session.ctx) }); newStep = true; }),
       }, h("b", {}, icon("plus"), s.title), h("span", {}, s.blurb))),
       unfit.length > 0 && h("details", {}, h("summary", {}, `${count(unfit.length, "snippet")} this robot can't use`),
         h("ul", {}, ...unfit.map((s) => h("li", {}, `${s.title}: ${s.unfit(session.ctx)}`)))),
@@ -402,7 +402,7 @@ function nextButton() {
 
 // Redrawing replaces the panel's elements. Wait until a click in progress has landed, or
 // leaving a number box by pressing a button would remove that button before it's released.
-let pointerDown = false, queued = false, toTop = false;
+let pointerDown = false, queued = false, toTop = false, newStep = false;
 addEventListener("pointerdown", () => { pointerDown = true; }, true);
 for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => { pointerDown = false; if (queued) setTimeout(draw); }, true);
 function render(): void {
@@ -430,6 +430,8 @@ function draw(): void {
   // On a phone the page itself scrolls, under the 3D view and the tabs.
   if (toTop) scrollBy(0, Math.min(0, $("panel").getBoundingClientRect().top - $("tabs").getBoundingClientRect().bottom));
   toTop = false;
+  if (newStep) $(`step-${session.doc.steps.length - 1}`)?.scrollIntoView({ block: "nearest", behavior: matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  newStep = false;
   for (const s of document.querySelectorAll("#panel summary")) if (open.has(s.textContent)) (s.parentElement as HTMLDetailsElement).open = true;
   if ($("pose-name")) $<HTMLInputElement>("pose-name").value = typed;
   if (focus) $(focus)?.focus({ preventScroll: true });
