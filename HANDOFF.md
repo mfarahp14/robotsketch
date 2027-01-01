@@ -8,7 +8,7 @@ Work is on branch `claude/wonderful-babbage-al6k54`, which continues `claude/ado
 - Product fixes first. Then teaching pages in the style of GeeksforGeeks, one per snippet, opened from inside the app. Later, connecting ready-made computer vision modules (not writing or training them).
 - Short, plain replies with one recommendation. They don't know this code. They felt the last session made a lot of mistakes.
 
-## Joints that stray in Gazebo: cause found, full check still running
+## Joints that strayed in Gazebo: solved, except that Fetch's neck is weak
 
 Three causes, each tested alone on Fetch or read in the code:
 
@@ -16,23 +16,18 @@ Three causes, each tested alone on Fetch or read in the code:
 - **Stuck on an end stop.** Joints sag when the robot is put down (Fetch's torso: 17 mm). DART, Gazebo's physics, skips the motor in steps where a limit stops the joint, so a motor under about 1.5 times the load never lifts off. Allowing 2 mm of sag failed, 20 mm worked.
 - **Speed limits.** DART skips the motor there too (`JointConstraint::update`, read in 6.19.5).
 
-The fix: Gazebo's joints take speeds (`config/gazebo.yaml`) and have more room past their limits. Fetch's head now peaks at 0.11, or 0.13 on an overloaded computer, and settles. That is still over the test's 0.1: its motor is barely strong enough for fast turns.
+The fix: Gazebo's joints take speeds (`config/gazebo.yaml`) and have more room past their limits. Fetch's head now peaks at 0.11 to 0.14, also on an overloaded computer, and settles. That is still over the test's 0.1: its motor is barely strong enough for fast turns.
 
-**When this was committed, 14 of 95 robots and presets had been run with the fix. All 14 finished and followed.** Finish with `JOBS=3 SECONDS_EACH=420 bash tests/gazebo/run.sh`.
+All 91 library robots and 4 presets were run once with the fix, three at a time. All 95 finished and 93 followed, PR2 and Robotiq 2F-85 among them. The other two: Fetch's head (0.14), and `rsk`, reported as "hardly moved" because its program only asks for 1 mm, which it does.
 
 ## What was and wasn't checked
 
 | | State |
 |---|---|
 | App tests, type checks, clicking through the built app | Pass with the fix |
-| Library and presets in Gazebo with the fix | 14 of 95 so far, see above. The rows below are from before it |
-| 91 library robots in Gazebo, before `b49a4a6` | 89 finished. Robotiq 2F-85 stopped because its controller was out of sight for an instant; it finished once after `a5ed915`. PR2 ran out of time at 150 s |
-| The same with `b49a4a6` | Only 26 run, then stopped. 25 finished and followed within 0.1; Fetch failed. The other 65 were never run with it |
-| PR2 as exported now | Never seen to finish. Needs `SECONDS_EACH=420` |
+| 91 library robots and 4 presets in Gazebo | All finished; joints followed except Fetch's head, see above. Library robots ran their starter program only; Gazebo's window was never opened |
 | Library report | Out of date: `stance.ts` and the export changed since. Rebuild it on an idle machine and read the diff |
 | Ordinary Ubuntu install, real robot | Never tried |
-
-The 89 counts programs that *finished*. Nobody checked those runs for joints that strayed.
 
 ## Running Gazebo
 
@@ -50,7 +45,7 @@ It prints whether each program finished and whether the joints followed. Look at
 ## Mistakes to not repeat
 
 - **Calling something fixed after testing the easy cases.** The runaway joint was declared fixed after the four presets and 21 library robots. Fetch failed a few minutes later.
-- **Reading "finished" as "worked".** One robot passed without moving, and Fetch passes with its head 21 degrees off.
+- **Reading "finished" as "worked".** One robot passed without moving, and Fetch passed with its head 21 degrees off.
 - **Changing two things between runs.** Starting values and speed limits both changed, so old and new results can't be compared robot by robot.
 - **Updating the user's link before looking at the screenshot.** Messages on phones were hidden behind the 3D view for one version.
 - **Committing without running the tests** (`d3d72a2`, repaired in the next commit).
@@ -62,4 +57,4 @@ https://claude.ai/artifact/UPZz6rrR16nXZeoMyRZASu is private to the user and has
 ## Waiting for the user's answer
 
 1. Delete the unused older previews `preview_plotly.py` and `preview_mpl.py`? Recommended: yes.
-2. Add objects to pick up in Gazebo? "Pick up and put down" closes on nothing today. Recommended: yes, before computer vision, after the open problem above.
+2. Add objects to pick up in Gazebo? "Pick up and put down" closes on nothing today. Recommended: yes, before computer vision.
