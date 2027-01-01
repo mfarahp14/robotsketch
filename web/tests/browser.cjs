@@ -167,6 +167,13 @@ async function main() {
     const fit = await phone.evaluate(() => [document.documentElement.scrollWidth, document.querySelector("#panel h2").getBoundingClientRect().top - document.getElementById("tabs").getBoundingClientRect().bottom]);
     check(`${id} fits a phone and starts at its heading`, fit[0] <= 375 && fit[1] >= 0, fit);
   }
+  await phone.click("#tab-poses"); await phone.waitForTimeout(100); await phone.click("#pose-save"); await phone.waitForTimeout(150);
+  const note = await phone.evaluate(() => {
+    const el = document.getElementById("notice"), r = el.getBoundingClientRect();
+    el.style.pointerEvents = "auto"; // so it can be found like anything else
+    return { onTop: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el, clear: r.bottom <= document.getElementById("transport").getBoundingClientRect().top };
+  });
+  check("messages on a phone are seen, clear of the controls", note.onTop && note.clear, JSON.stringify(note));
   await browser.close();
 }
 main().catch((e) => { console.error(e); failed++; }).finally(() => { rmSync(dir, { recursive: true }); process.exit(failed ? 1 : 0); });

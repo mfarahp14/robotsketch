@@ -103,7 +103,7 @@ a { color: var(--accent); }
 .gap { margin-top: 14px; }
 details summary { cursor: pointer; padding: 8px 0; font-size: 14px; }
 ul { margin: 0; padding-left: 20px; font-size: 14px; }
-#notice { pointer-events: none; position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); padding: 12px 18px; border-radius: 10px; background: #fff; box-shadow: 0 4px 24px #0006; overflow-wrap: anywhere; }
+#notice { pointer-events: none; position: fixed; z-index: 2; left: 50%; bottom: 76px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); padding: 12px 18px; border-radius: 10px; background: #fff; box-shadow: 0 4px 24px #0006; overflow-wrap: anywhere; }
 #notice:empty { display: none; }
 body.dropping #stage { outline: 4px dashed #ff8a4c; outline-offset: -12px; }
 
