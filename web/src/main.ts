@@ -141,7 +141,7 @@ function librarySection() {
   sift();
   return h("section", {}, h("div", { className: "row" }, h("h2", { className: "push" }, "Real robots"), button("browse-back", "Back", () => { browsing = false; fetching = null; toTop = true; render(); })),
     h("p", { className: "soft" }, "Each comes straight from its maker's own files and has been tested here. Larger ones take a moment to download.",
-      real.length < LIBRARY.length && ` This copy of the app comes with ${real.length} of ${LIBRARY.length}, because it can't reach the web. The downloaded app has them all.`),
+      real.length < LIBRARY.length && ` This copy comes with ${real.length} of ${LIBRARY.length}, as it can't reach the web. Run the app on your computer to get them all.`),
     h("div", { className: "stack" }, h("div", { className: "pair" }, find, kinds), none, h("ul", { className: "plain stack" }, ...rows.map((x) => x.row))));
 }
 

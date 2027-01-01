@@ -37,9 +37,9 @@ async function bytes(url: string): Promise<Uint8Array> {
 }
 /** Fetches a robot and its 3D files. `progress` hears how much of it has arrived, from 0 to 1. */
 export async function download(robot: RealRobot, progress: (part: number) => void): Promise<{ xml: string; files: Assets }> {
-  const base = (await nearby()).includes(robot.id) ? `library/${robot.id}/` : robot.base;
   const wanted = [robot.urdf, ...robot.files], got = new Map<string, Uint8Array>(), queue = wanted.values();
-  const at = (path: string) => base + path.split("/").map(encodeURIComponent).join("/");
+  const here = (await nearby()).includes(robot.id);
+  const at = (path: string) => (here ? `library/${robot.id}/${wanted.indexOf(path)}${/\.\w+$/.exec(path)?.[0] ?? ""}` : robot.base + path.split("/").map(encodeURIComponent).join("/"));
   try {
     await Promise.all(Array.from({ length: 6 }, async () => {
       for (const path of queue) {

@@ -87,3 +87,23 @@ function measure(object: THREE.Object3D): Measure | null {
   measured.set(object, out);
   return out;
 }
+
+/** Gives an OBJ file the surface directions it lacks. Gazebo ignores shapes without them, so the robot would fall through the floor. */
+export function withNormals(path: string, bytes: Uint8Array): Uint8Array {
+  if (!/\.obj$/i.test(path)) return bytes;
+  const lines = new TextDecoder().decode(bytes).split(/\r?\n/);
+  if (lines.some((l) => l.startsWith("vn "))) return bytes;
+  const points: THREE.Vector3[] = [], a = new THREE.Vector3(), b = new THREE.Vector3();
+  let normals = 0;
+  const out = lines.map((line) => {
+    const [kind, ...rest] = line.trim().split(/\s+/);
+    if (kind === "v") points.push(new THREE.Vector3(...rest.slice(0, 3).map(Number)));
+    if (kind !== "f" || rest.length < 3) return line;
+    const [p, q, r] = rest.map((c) => { const i = parseInt(c, 10); return points[i < 0 ? points.length + i : i - 1] ?? points[0]; });
+    const way = a.subVectors(q, p).cross(b.subVectors(r, p));
+    if (way.lengthSq() === 0) way.set(0, 0, 1);
+    normals++;
+    return `vn ${way.normalize().toArray().map((v) => v.toFixed(5)).join(" ")}\nf ${rest.map((c) => { const [v, t = ""] = c.split("/"); return `${v}/${t}/${normals}`; }).join(" ")}`;
+  });
+  return normals ? new TextEncoder().encode(out.join("\n")) : bytes;
+}

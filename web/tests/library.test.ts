@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { findAsset } from "../src/assets";
 import { checkUp } from "../src/checkup";
 import { KINDS, LIBRARY, download } from "../src/library";
+import { withNormals } from "../src/meshes";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { parseUrdf } from "../src/robot";
 import { looksFixed } from "../src/stance";
@@ -68,5 +69,10 @@ describe("real robots' habits", () => {
     expect(r.joints[1].mimic!.joint).toBe("b_joint_");
     expect(r.links.map((l) => l.name)).toEqual(["a", "b", "b_joint"]);
     expect(r.xml).toContain('<transmission name="t"><joint name="b_joint_"/>');
+  });
+  it("gives 3D files the surface directions Gazebo insists on", () => {
+    const fix = (t: string) => new TextDecoder().decode(withNormals("a.OBJ", new TextEncoder().encode(t)));
+    expect(fix("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2/7 -1")).toBe("v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0.00000 0.00000 1.00000\nf 1//1 2/7/1 -1//1");
+    expect(fix("vn 0 0 1\nf 1 2 3")).toBe("vn 0 0 1\nf 1 2 3");
   });
 });

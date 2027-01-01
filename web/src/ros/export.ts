@@ -4,6 +4,7 @@ import { Box3, Vector3 } from "three";
 import { type Assets, findAsset } from "../assets";
 import { spaceOf, standing } from "../stance";
 import { type Wheels, findWheels } from "../wheels";
+import { withNormals } from "../meshes";
 import type { Measures } from "../solids";
 import { edit, n } from "../urdf-edit";
 import { type DrivenJoint, type Robot, drivenJoints, restOf, toShown } from "../robot";
@@ -52,7 +53,7 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
       const path = findAsset(assets, el.getAttribute("filename") ?? "");
       if (!path) continue;
       el.setAttribute("filename", `package://${pkg}/meshes/${safe(path)}`);
-      meshes.set(safe(path), assets.get(path)!);
+      meshes.set(safe(path), withNormals(path, assets.get(path)!));
     }
     for (const j of robot.joints) {
       const limit = x.child(x.joint(j.name), "limit");
