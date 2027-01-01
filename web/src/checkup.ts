@@ -244,6 +244,36 @@ export function checkUp(robot: Robot, measures: Measures): Finding[] {
       },
     });
   }
+  const stuck = robot.joints.filter((j) => j.limit && j.limit.effort > 0 && j.friction > j.limit.effort / 2);
+  if (stuck.length) found.push({
+    id: "friction", level: "breaks", title: "Joints with too much friction to move", ...aboutJoints(stuck),
+    why: `"${stuck[0].name}" has ${n(stuck[0].friction)} of friction, but its motor can only push with ${n(stuck[0].limit!.effort)}.`,
+    fix: {
+      label: "Lower the friction", done: "Friction lowered.", note: "To a twentieth of each motor's strength.",
+      apply: () => edit(robot.xml, (x) => stuck.forEach((j) => x.child(x.joint(j.name), "dynamics")!.setAttribute("friction", n(j.limit!.effort / 20)))),
+    },
+  });
+  const taken = new Set([...robot.links, ...robot.joints].map((p) => p.name)), linked = new Set(robot.links.map((l) => l.name));
+  const twins = robot.joints.filter((j) => linked.has(j.name));
+  if (twins.length) found.push({
+    id: "twins", level: "breaks", title: "Joints named the same as parts", ...aboutJoints(twins),
+    why: "URDF allows it, but Gazebo needs every name to be different. It renames some joints or refuses the robot.",
+    fix: {
+      label: "Rename the joints", done: "Joints renamed.", note: 'Adds "_joint" to their names.',
+      apply: () => edit(robot.xml, (x) => {
+        const fresh = new Map(twins.map((j) => {
+          let name = `${j.name}_joint`;
+          while (taken.has(name)) name += "_";
+          taken.add(name);
+          return [j.name, name];
+        }));
+        for (const el of [...x.all("joint"), ...x.all("mimic")]) { // also where motors and copying joints mention them
+          const key = el.tagName === "mimic" ? "joint" : "name", name = fresh.get(el.getAttribute(key) ?? "");
+          if (name) el.setAttribute(key, name);
+        }
+      }),
+    },
+  });
   const moving = robot.joints.filter((j) => MOVES.includes(j.type));
   const noAxis = moving.filter((j) => !j.axisGiven);
   if (noAxis.length) found.push({

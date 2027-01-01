@@ -9,6 +9,7 @@
     "test": "vitest run",
     "library": "node library/build.mjs",
     "library:pictures": "node library/pictures.mjs",
+    "library:here": "node library/here.mjs",
     "test:browser": "node tests/browser.cjs"
   },
   "dependencies": {

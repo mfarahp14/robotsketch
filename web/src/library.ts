@@ -5,6 +5,8 @@ import list from "./library.json";
 
 export interface RealRobot {
   id: string; title: string; maker: string | null; kind: string; licence: string;
+  /** Path of the licence's own text, if the robot has one. */
+  terms?: string;
   /** Where people can read about it. */
   home: string;
   /** Files are at base + path. */
@@ -17,10 +19,16 @@ export const KINDS: Record<string, string> = {
   drone: "Drones", end_effector: "Hands and grippers", educational: "For learning",
 };
 
-/** Some copies of the app come with a few robots' files beside the page, for places that can't reach the web. */
+/** Some copies of the app come with a few robots' files beside the page (library/here.mjs), for places that can't reach the web. */
 let beside: Promise<string[]> | undefined;
 const nearby = () => beside ??= location.protocol.startsWith("http")
   ? fetch("library/here.json").then((r) => r.json()).then((ids) => (Array.isArray(ids) ? ids as string[] : []), () => []) : Promise.resolve([]);
+
+/** The robots this copy of the app can open. */
+export async function offered(): Promise<RealRobot[]> {
+  const ids = await nearby();
+  return ids.length ? LIBRARY.filter((r) => ids.includes(r.id)) : LIBRARY;
+}
 
 async function bytes(url: string): Promise<Uint8Array> {
   const reply = await fetch(url);

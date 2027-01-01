@@ -20,6 +20,8 @@ export interface Joint {
   child: string;
   pose: Pose;
   axis: Vec3;
+  /** What it takes to start it moving, in N or N·m. */
+  friction: number;
   axisGiven: boolean;
   limit: { lower: number; upper: number; velocity: number; effort: number } | null; // radians or metres, per second; N·m or N
   /** For joints that spin without limits: the fastest they go, in rad/s. */
@@ -158,6 +160,7 @@ export function parseUrdf(xml: string): Robot {
       parent: kid(el, "parent")?.getAttribute("link") ?? "",
       child: kid(el, "child")?.getAttribute("link") ?? "",
       pose: poseOf(kid(el, "origin"), where),
+      friction: num(kid(el, "dynamics")?.getAttribute("friction"), 0, where),
       axisGiven: !!kid(el, "axis")?.getAttribute("xyz")?.trim(),
       axis: (len < 1e-9 ? [1, 0, 0] : axis.map((a) => a / len)) as Vec3,
       mimic: mim ? {

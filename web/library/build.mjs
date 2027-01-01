@@ -18,7 +18,7 @@ const HEAVIEST = 40e6; // bytes; more than this is too slow to open from the web
 const KINDS = ["arm", "dual_arm", "wheeled", "mobile_manipulator", "quadruped", "biped", "humanoid", "drone", "end_effector", "educational"];
 
 // Well-known robots the index only has as templates. This collection has them as finished URDFs.
-const GEPETTO = { url: "https://github.com/Gepetto/example-robot-data", commit: "d40d936be95e6563912b20202dfd7e0173536513", licence: "BSD-3-Clause" };
+const GEPETTO = { url: "https://github.com/Gepetto/example-robot-data", commit: "d40d936be95e6563912b20202dfd7e0173536513", licence: "BSD-2-Clause", terms: "LICENSE" };
 const MORE = [
   ["ur3", "UR3", "Universal Robots", "arm", "ur_description/urdf/ur3_robot.urdf"], ["ur5", "UR5", "Universal Robots", "arm", "ur_description/urdf/ur5_robot.urdf"],
   ["ur10", "UR10", "Universal Robots", "arm", "ur_description/urdf/ur10_robot.urdf"], ["xarm7", "xArm7", "UFACTORY", "arm", "xarm_description/urdf/xarm7.urdf"],
@@ -111,7 +111,7 @@ async function main() {
     if (bytes > HEAVIEST) throw new Error(`it's ${Math.round(bytes / 1e6)} MB, too heavy to open from the web`);
     return {
       entry: {
-        id: r.id, title: r.title, maker: r.maker, kind, licence: r.licence,
+        id: r.id, title: r.title, maker: r.maker, kind, licence: r.licence, ...(r.terms && { terms: r.terms }),
         home: `${r.url}/tree/${base.split("/").at(-2)}/${posix.dirname(r.urdf)}`, base, urdf: r.urdf, files: [...assets.keys()].sort(), bytes, joints: s.ctx.joints.length, ...bolted,
       }, found, left, wheels: s.wheels ? "drives" : s.doc.fixed ? "bolted" : "stands",
     };

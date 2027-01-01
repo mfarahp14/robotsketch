@@ -8,6 +8,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 PACKAGE = "__PACKAGE__"
+SLACK = {"revolute": 0.01, "prismatic": 0.0005}  # radians, metres
 START_HEIGHT = "__HEIGHT__"  # metres; puts a free-standing robot on the ground
 
 
@@ -36,6 +37,13 @@ class Gazebo:
     def describe(self, urdf, controllers):
         """Gazebo runs the motor controllers itself, so the robot has to bring them along."""
         robot = ET.fromstring(urdf)
+        # A light joint resting exactly on its limit can get stuck there, so the simulated limits are a hair wider.
+        # Programs still keep to the real ones.
+        for joint in robot.findall("joint"):
+            limit, slack = joint.find("limit"), SLACK.get(joint.get("type"))
+            if limit is not None and slack:
+                limit.set("lower", str(float(limit.get("lower", 0)) - slack))
+                limit.set("upper", str(float(limit.get("upper", 0)) + slack))
         holder = ET.SubElement(robot, "gazebo")
         plugin = ET.SubElement(holder, "plugin", filename="gz_ros2_control-system", name="gz_ros2_control::GazeboSimROS2ControlPlugin")
         ET.SubElement(plugin, "parameters").text = controllers

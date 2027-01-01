@@ -70,6 +70,6 @@ for name, about in sorted(entries("_descriptions", "DESCRIPTIONS").items()):
         continue
     robots.append({
         "id": name.removesuffix("_description"), "title": about.get("robot"), "maker": about.get("maker"), "tags": sorted(about.get("tags") or []),
-        "licence": about.get("license_spdx"), "url": source["url"].removesuffix(".git"), "commit": source["commit"], "urdf": os.path.normpath(urdf),
+        "licence": about.get("license_spdx"), "terms": about.get("license_file"), "url": source["url"].removesuffix(".git"), "commit": source["commit"], "urdf": os.path.normpath(urdf),
     })
 json.dump({"robots": robots, "skipped": skipped}, sys.stdout, indent=1)

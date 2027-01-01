@@ -5,24 +5,24 @@ Written by `npm run library`. 91 robots pass the app's import, check-up and ROS 
 | Robot | Joints | Size | Problems found | Still breaking after fixes | |
 |---|---|---|---|---|---|
 | a1 | 12 | 9.1 MB | weight, misfit, collision |  | stands |
-| ability_hand | 6 | 2.9 MB | weight, collision |  | bolted |
+| ability_hand | 6 | 2.9 MB | twins, weight, collision |  | bolted |
 | aero_hand_open | 16 | 4.1 MB | effort, detailed |  | bolted |
 | aliengo | 8 | 6.3 MB | weight, misfit, collision, endless |  | stands |
-| allegro_hand | 16 | 1.6 MB |  |  | bolted |
+| allegro_hand | 16 | 1.6 MB | friction |  | bolted |
 | anymal_b | 12 | 22.1 MB | weight |  | stands |
-| anymal_c | 12 | 8.3 MB | inertia, weight, collision |  | stands |
+| anymal_c | 12 | 8.3 MB | inertia, twins, weight, collision |  | stands |
 | anymal_d | 14 | 4.4 MB | weight, collision |  | stands |
 | atlas_drc | 30 | 0.8 MB | weight, heavy, collision |  | stands |
 | atlas_v4 | 30 | 7.0 MB | misfit, collision |  | stands |
 | b1 | 12 | 39.7 MB | weight, misfit, collision, detailed |  | stands |
 | b2 | 12 | 20.5 MB | misfit |  | stands |
-| bambot | 12 | 32.5 MB | weight, collision, detailed, endless |  | stands |
+| bambot | 12 | 32.5 MB | weight, twins, collision, detailed, endless |  | stands |
 | barrett_hand | 8 | 1.3 MB | effort, heavy, detailed |  | bolted |
-| baxter | 15 | 21.0 MB | collision, detailed |  | bolted |
+| baxter | 15 | 21.0 MB | twins, collision, detailed |  | bolted |
 | berkeley_humanoid | 12 | 27.2 MB | inertia, collision |  | stands |
 | big_yam | 8 | 13.5 MB | detailed |  | bolted |
 | bolt | 6 | 1.1 MB | weight, detailed |  | stands |
-| booster_t1 | 23 | 8.5 MB | collision |  | stands |
+| booster_t1 | 23 | 8.5 MB | twins, collision |  | stands |
 | double_pendulum | 2 | 0.7 MB | effort, detailed, endless |  | bolted |
 | ergocub | 57 | 24.6 MB | detailed |  | stands |
 | fanuc_m710ic | 6 | 0.2 MB | weight, effort |  | bolted |
@@ -44,7 +44,7 @@ Written by `npm run library`. 91 robots pass the app's import, check-up and ROS 
 | laikago | 12 | 2.1 MB |  |  | bolted |
 | leap_hand_v1 | 16 | 12.2 MB | detailed |  | bolted |
 | mini_cheetah | 12 | 3.9 MB | inertia, detailed, endless |  | stands |
-| minitaur | 16 | 0.0 MB | misfit, collision, endless |  | stands |
+| minitaur | 16 | 0.0 MB | twins, misfit, collision, endless |  | stands |
 | n1 | 23 | 18.9 MB | collision, detailed |  | stands |
 | oli | 31 | 18.0 MB | collision |  | stands |
 | omx_f | 6 | 5.7 MB | weight, collision, detailed |  | bolted |
@@ -61,7 +61,7 @@ Written by `npm run library`. 91 robots pass the app's import, check-up and ROS 
 | poppy_torso | 13 | 3.5 MB |  |  | bolted |
 | pr2 | 16 | 1.3 MB | strength, misfit, heavy, endless | strength | bolted |
 | r2 | 56 | 21.3 MB | inertia, misfit, detailed |  | stands |
-| rhea | 4 | 18.1 MB | collision, endless |  | stands |
+| rhea | 4 | 18.1 MB | twins, collision, endless |  | stands |
 | robotiq_2f85 | 1 | 2.5 MB |  |  | bolted |
 | romeo | 37 | 10.7 MB | inertia, misfit, collision, detailed, tilt |  | stands |
 | rsk | 1 | 9.9 MB | misfit, collision, endless |  | stands |
@@ -72,7 +72,7 @@ Written by `npm run library`. 91 robots pass the app's import, check-up and ROS 
 | so_arm102 | 6 | 3.3 MB |  |  | bolted |
 | solo | 12 | 1.6 MB | detailed |  | stands |
 | spryped | 8 | 0.3 MB | effort |  | stands |
-| talos | 32 | 7.0 MB | inertia, collision, strength |  | stands |
+| talos | 32 | 7.0 MB | inertia, friction, collision, strength |  | stands |
 | trifinger_edu | 9 | 0.5 MB | inertia, misfit, collision |  | stands |
 | tron1_pf_tron1a | 6 | 18.0 MB | collision |  | stands |
 | tron1_pf_tron1b | 6 | 18.0 MB | collision |  | stands |

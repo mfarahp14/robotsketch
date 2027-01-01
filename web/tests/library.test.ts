@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { findAsset } from "../src/assets";
+import { checkUp } from "../src/checkup";
 import { KINDS, LIBRARY, download } from "../src/library";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { parseUrdf } from "../src/robot";
@@ -53,5 +54,19 @@ describe("real robots' habits", () => {
     expect(looksFixed(pair(-0.5))).toBe(false);
     expect(looksFixed(pair(0.5))).toBe(true);
     expect(PRESETS.map((p) => looksFixed(parseUrdf(p.urdf(defaultsOf(p)))))).toEqual([true, true, true, false]);
+  });
+  const fixed = (xml: string, id: string) => parseUrdf(checkUp(parseUrdf(xml), new Map()).find((f) => f.id === id)!.fix!.apply());
+  it("lowers friction no motor could overcome", () => {
+    const xml = (friction: number) => `<robot name="r">${link("a")}${link("b")}${joint("j", "a", "b", `${fine}<dynamics friction="${friction}"/>`)}</robot>`;
+    expect(checkUp(parseUrdf(xml(0.1)), new Map()).some((f) => f.id === "friction")).toBe(false);
+    expect(fixed(xml(10), "friction").joints[0].friction).toBe(0.05);
+  });
+  it("renames joints that share a part's name, wherever they're mentioned", () => {
+    const xml = `<robot name="r">${["a", "b", "b_joint"].map((n) => link(n)).join("")}${joint("b", "a", "b", fine)}${joint("k", "a", "b_joint", `${fine}<mimic joint="b"/>`)}<transmission name="t"><joint name="b"/></transmission></robot>`;
+    const r = fixed(xml, "twins");
+    expect(r.joints.map((j) => j.name)).toEqual(["b_joint_", "k"]);
+    expect(r.joints[1].mimic!.joint).toBe("b_joint_");
+    expect(r.links.map((l) => l.name)).toEqual(["a", "b", "b_joint"]);
+    expect(r.xml).toContain('<transmission name="t"><joint name="b_joint_"/>');
   });
 });
