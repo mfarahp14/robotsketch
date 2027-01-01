@@ -83,14 +83,16 @@ export function holdButton(id: string, label: string, act: { step(): void; glide
 export function stepper(id: string, name: string, value: number, range: { min: number; max: number; step: number }, tap: number, on: { live(v: number): void; set(v: number): void }) {
   const box = numberBox(id, value, range, on.set), places = Math.max(0, Math.ceil(-Math.log10(range.step) - 1e-9));
   let exact = value, shown = box.value;
+  const now = () => Number(exact.toFixed(places));
   const by = (amount: number) => {
-    if (box.value !== shown) exact = Number(box.value); // typed in, or moved by something else
+    if (box.value !== shown) exact = Number(box.value); // typed in, or moved by something else meanwhile
     exact = Math.min(range.max, Math.max(range.min, exact + amount));
-    box.value = shown = String(Number(exact.toFixed(places)));
-    on.live(Number(shown));
+    box.value = String(now());
+    on.live(now());
+    shown = box.value; // `live` may show it more roughly, which mustn't swallow small movements
   };
   const nudge = (way: 1 | -1) => holdButton(`${id}-${way > 0 ? "more" : "less"}`, `${way > 0 ? "More" : "Less"} ${name}`,
-    { step: () => by(way * tap), glide: (s) => by((way * s * (range.max - range.min)) / 4), done: () => on.set(Number(box.value)) }, {}, icon(way > 0 ? "plus" : "minus"));
+    { step: () => by(way * tap), glide: (s) => by((way * s * (range.max - range.min)) / 4), done: () => on.set(now()) }, {}, icon(way > 0 ? "plus" : "minus"));
   box.setAttribute("aria-label", name);
   return h("span", { className: "stepper" }, nudge(-1), box, nudge(1));
 }

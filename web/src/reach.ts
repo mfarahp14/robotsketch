@@ -66,3 +66,19 @@ export function reach(robot: Robot, link: string, point: Vec3, target: Vec3, fro
   }
   return best;
 }
+
+/**
+ * Moves a point of a part in a straight line, a little further with each call. Every call starts from where the joints are
+ * and steers back to the line. `stuck` once it has hardly got further for a while: it's as far as it goes.
+ */
+export function along(robot: Robot, link: string, point: Vec3, way: Vec3): (from: Positions, far: number) => { positions: Positions; stuck: boolean } {
+  const to = new Vector3(...way), at = (q: Positions) => new Vector3(...point).applyMatrix4(forwardKinematics(robot, q).get(link)!);
+  let start: Vector3 | null = null, slow = 0;
+  return (from, far) => {
+    start ??= at(from);
+    const gone = at(from).sub(start).dot(to);
+    const { positions } = reach(robot, link, point, start.clone().addScaledVector(to, gone + far).toArray(), from);
+    slow = at({ ...from, ...positions }).sub(start).dot(to) - gone < far * 0.2 ? slow + 1 : 0;
+    return { positions, stuck: slow >= 10 };
+  };
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { starterPoses } from "../src/project";
-import { reach } from "../src/reach";
+import { along, reach } from "../src/reach";
 import { type Positions, type Vec3, drivenJoints, forwardKinematics, fromShown, parseUrdf } from "../src/robot";
 import { Vector3 } from "three";
 
@@ -50,4 +50,28 @@ it("a robot on four legs starts by crouching, with its feet where they were", ()
   const feet = (pose: Record<string, number>) => { const m = forwardKinematics(dog, Object.fromEntries(drivenJoints(dog).map((j) => [j.name, fromShown(j, pose[j.name])]))); return [0, 1, 2, 3].map((i) => new Vector3().setFromMatrixPosition(m.get(`f${i}`)!)); };
   const before = feet(home);
   feet(low).forEach((f, i) => { expect(f.x).toBeCloseTo(before[i].x, 2); expect(f.y).toBeCloseTo(before[i].y, 2); expect(f.z - before[i].z).toBeCloseTo(0.06, 2); });
+});
+
+describe("moving a part along a line", () => {
+  const go = (way: Vec3, calls: number, from: Positions) => {
+    const move = along(arm, tip, point, way);
+    let q = from, stuck = false, off = 0;
+    for (let i = 0; i < calls && !stuck; i++) {
+      const got = move(q, 0.005);
+      q = { ...q, ...got.positions };
+      stuck = got.stuck;
+      if (!stuck) { const gone = at(q).sub(at(from)), w = new Vector3(...way); off = Math.max(off, gone.sub(w.multiplyScalar(gone.dot(w))).length()); }
+    }
+    return { gone: at(q).sub(at(from)).dot(new Vector3(...way)), off, stuck };
+  };
+  const bent = reach(arm, tip, point, at(rest).add(new Vector3(0.1, 0, -0.15)).toArray(), rest).positions;
+  it("keeps to the line", () => {
+    for (const way of [[0, 0, -1], [0, 1, 0], [-1, 0, 0]] as Vec3[]) {
+      const { gone, off, stuck } = go(way, 20, bent);
+      expect(stuck).toBe(false);
+      expect(gone).toBeCloseTo(0.1, 2);
+      expect(off).toBeLessThan(0.005);
+    }
+  });
+  it("says when it can't get further", () => expect(go([0, 0, 1], 400, bent).stuck).toBe(true));
 });

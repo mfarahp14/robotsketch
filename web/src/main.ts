@@ -6,13 +6,13 @@ import { Player } from "./player";
 import { KINDS, LIBRARY, type RealRobot, download, offered } from "./library";
 import pictures from "./library.webp";
 import { PRESETS, type Variable } from "./presets";
-import { type DrivenJoint, type Vec3, forwardKinematics, fromShown, tidyShown, unitOf } from "./robot";
+import { type DrivenJoint, type Vec3, fromShown, tidyShown, unitOf } from "./robot";
 import { Vector3 } from "three";
 import { packageName, rosWorkspace } from "./ros/export";
 import { type Change, type Doc, Session, type Store } from "./session";
 import { type Field, SNIPPETS, type Step, type Values, shownLimits, snippetById } from "./snippets";
 import { middleOf, spaceOf, standing, twoLegged } from "./stance";
-import { movers, reach } from "./reach";
+import { along, movers } from "./reach";
 import { Viewer } from "./viewer";
 
 // Draws the panel and passes on what people do. The session owns what's open; the player owns playing it.
@@ -220,25 +220,22 @@ function partSection() {
     grip = { link, point: middleOf(robot, measures, link) };
   }
   const size = spaceOf(robot, measures)?.getSize(new Vector3()).length() || 1, tap = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05].findLast((x) => x <= size / 50) ?? 0.001;
-  const held = grip, where = () => new Vector3(...held.point).applyMatrix4(forwardKinematics(robot, player.positions).get(held.link)!);
+  const { link: held, point } = grip;
   const way = ([id, label, to]: (typeof WAYS)[number]) => {
-    const along = new Vector3(...to);
-    let from: Vector3 | null = null, stuck = 0;
+    let move = along(robot, held, point, to), told = false;
     const go = (far: number) => {
-      from ??= where();
-      const gone = where().sub(from).dot(along);
-      player.hold(reach(robot, held.link, held.point, from.clone().addScaledVector(along, gone + far).toArray(), player.positions).positions);
-      stuck = where().sub(from).dot(along) - gone < far * 0.2 ? stuck + 1 : 0;
-      if (stuck === 10) notify(`That's as far as it goes ${label.toLowerCase()} from here.`);
+      const { positions, stuck } = move(player.positions, far);
+      player.hold(positions);
+      if (stuck && !told) { told = true; notify(`That's as far as it goes ${label.toLowerCase()} from here.`); }
       showMoment();
     };
-    return holdButton(`part-${id}`, `Move ${held.link} ${label.toLowerCase()}`, { step: () => { from = null; stuck = 0; go(tap); }, glide: (s) => go(s * size * 0.2) }, {}, label);
+    return holdButton(`part-${id}`, `Move ${held} ${label.toLowerCase()}`, { step: () => { move = along(robot, held, point, to); told = false; go(tap); }, glide: (s) => go(s * size * 0.2) }, {}, label);
   };
   const block = h("div", { className: "stack" }, h("h3", {}, "Move a part"),
-    h("label", { className: "field" }, viewer ? "Tap a part of the robot, or choose one" : "Part", picker("part", can, held.link, (link) => { grip = { link, point: middleOf(robot, measures, link) }; render(); })),
+    h("label", { className: "field" }, viewer ? "Tap a part of the robot, or choose one" : "Part", picker("part", can, held, (link) => { grip = { link, point: middleOf(robot, measures, link) }; render(); })),
     h("div", { className: "ways" }, ...WAYS.map(way)),
     h("p", { className: "soft" }, `Hold a button to keep moving. One tap is ${tap >= 0.01 ? `${tap * 100} cm` : `${tap * 1000} mm`}. Forward and left are the robot's own.`));
-  pointOut(block, held.link);
+  pointOut(block, held);
   return block;
 }
 
