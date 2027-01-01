@@ -1,0 +1,51 @@
+import type { Move } from "../motion";
+import { type DrivenJoint, toShown, unitOf } from "../robot";
+
+/** Saved poses, in degrees and metres. */
+export type Poses = Record<string, Record<string, number>>;
+export interface Context { joints: DrivenJoint[]; poses: Poses }
+export type Values = Record<string, string | number | string[]>;
+
+/** One blank in a snippet. The form, the checks and the error messages all come from this. */
+export type Field = { key: string; label: string } & (
+  | { kind: "joint" }
+  | { kind: "number"; min: number; max: number; step: number; unit: string }
+  | { kind: "pose" }
+  | { kind: "poses" } // an ordered list
+);
+
+export interface Snippet {
+  id: string;
+  title: string;
+  blurb: string;
+  /** Why this robot can't use the snippet, or null if it can. */
+  unfit(ctx: Context): string | null;
+  defaults(ctx: Context): Values;
+  /** May depend on the other answers, e.g. an angle's range follows the chosen joint. */
+  fields(ctx: Context, values: Values): Field[];
+  /** What the browser plays. */
+  plan(values: Values, ctx: Context): Move[];
+  /** The Python function that does the same on the robot, and how to call it. */
+  python: { name: string; source: string; args(values: Values): Record<string, string | number | string[]> };
+}
+
+export const needsJoint = (ctx: Context) => (ctx.joints.length ? null : "This robot has no joints with limits to move.");
+
+export const seconds = (label: string): Field => ({ key: "seconds", label, kind: "number", min: 0.1, max: 120, step: 0.1, unit: "s" });
+export const times = (label: string): Field => ({ key: "times", label, kind: "number", min: 1, max: 1000, step: 1, unit: "×" });
+
+/** Shown limits, rounded inwards so a typed limit never lands just outside the real one. */
+export function shownLimits(j: DrivenJoint): { min: number; max: number; step: number; unit: string } {
+  const k = j.type === "prismatic" ? 1000 : 10;
+  return {
+    min: Math.ceil(toShown(j, j.limit.lower) * k - 1e-6) / k, max: Math.floor(toShown(j, j.limit.upper) * k + 1e-6) / k,
+    step: 1 / k, unit: unitOf(j),
+  };
+}
+/** A point part-way through a joint's range, as a tidy number. */
+export function partWay(j: DrivenJoint, fraction: number): number {
+  const { min, max, step } = shownLimits(j);
+  const k = j.type === "prismatic" ? 100 : 1;
+  const v = Math.round((min + (max - min) * fraction) * k) / k;
+  return Math.abs(v) < step / 2 ? 0 : Math.min(max, Math.max(min, v));
+}

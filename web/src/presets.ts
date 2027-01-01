@@ -1,0 +1,112 @@
+// Starting robots. Each preset asks for its variables and answers with a URDF;
+// nothing else in the app knows which preset a robot came from.
+
+export interface Variable { key: string; label: string; unit: string; min: number; max: number; step: number; value: number }
+export interface Preset {
+  id: string;
+  title: string;
+  blurb: string;
+  variables: Variable[];
+  urdf(v: Record<string, number>): string;
+}
+
+const ORANGE = "0.95 0.42 0.12 1", DARK = "0.22 0.22 0.26 1", LIGHT = "0.86 0.86 0.88 1";
+/** kg/m3: roughly a 3D-printed part with some hardware in it. */
+const DENSITY = 600;
+const n = (v: number) => String(Number(v.toPrecision(9)));
+const xyz = (...v: number[]) => v.map(n).join(" ");
+const rad = (deg: number) => (deg * Math.PI) / 180;
+
+type Solid = { box: [number, number, number] } | { radius: number; length: number };
+
+/** A link with one visible shape; collision and estimated mass follow from it. */
+function link(name: string, solid: Solid, at: [number, number, number], color: string): string {
+  let geometry: string, mass: number, i: [number, number, number];
+  if ("box" in solid) {
+    const [x, y, z] = solid.box;
+    geometry = `<box size="${xyz(x, y, z)}"/>`;
+    mass = DENSITY * x * y * z;
+    i = [(mass * (y * y + z * z)) / 12, (mass * (x * x + z * z)) / 12, (mass * (x * x + y * y)) / 12];
+  } else {
+    const { radius: r, length: l } = solid;
+    geometry = `<cylinder radius="${n(r)}" length="${n(l)}"/>`;
+    mass = DENSITY * Math.PI * r * r * l;
+    const side = (mass * (3 * r * r + l * l)) / 12;
+    i = [side, side, (mass * r * r) / 2];
+  }
+  const origin = `<origin xyz="${xyz(...at)}" rpy="0 0 0"/>`;
+  return `
+  <link name="${name}">
+    <visual>${origin}<geometry>${geometry}</geometry><material name="${name}_color"><color rgba="${color}"/></material></visual>
+    <collision>${origin}<geometry>${geometry}</geometry></collision>
+    <inertial>${origin}<mass value="${n(mass)}"/><inertia ixx="${n(i[0])}" ixy="0" ixz="0" iyy="${n(i[1])}" iyz="0" izz="${n(i[2])}"/></inertial>
+  </link>`;
+}
+function joint(name: string, type: string, parent: string, child: string, at: [number, number, number], extra = ""): string {
+  return `
+  <joint name="${name}" type="${type}">
+    <parent link="${parent}"/><child link="${child}"/><origin xyz="${xyz(...at)}" rpy="0 0 0"/>${extra}
+  </joint>`;
+}
+const moves = (axis: string, lower: number, upper: number, speed: number) =>
+  `<axis xyz="${axis}"/><limit lower="${n(lower)}" upper="${n(upper)}" velocity="${n(speed)}" effort="10"/>`;
+/** The empty "world" link fixes the base in place, which physics simulators need. */
+const robot = (name: string, body: string) =>
+  `<?xml version="1.0"?>\n<robot name="${name}">\n  <link name="world"/>${joint("world_to_base", "fixed", "world", "base_link", [0, 0, 0])}${body}\n</robot>\n`;
+
+const metres = (key: string, label: string, value: number, min: number, max: number): Variable => ({ key, label, unit: "m", min, max, step: 0.01, value });
+const degrees = (key: string, label: string, value: number, min: number, max: number): Variable => ({ key, label, unit: "°", min, max, step: 1, value });
+const turnSpeed: Variable = { key: "speed", label: "Fastest joint speed", unit: "°/s", min: 5, max: 360, step: 5, value: 90 };
+
+export const PRESETS: Preset[] = [
+  {
+    id: "arm", title: "Arm", blurb: "A turning base, a shoulder and an elbow",
+    variables: [
+      metres("base", "Base height", 0.15, 0.05, 1), metres("upper", "Upper arm length", 0.3, 0.05, 2),
+      metres("fore", "Forearm length", 0.25, 0.05, 2), degrees("bend", "Shoulder and elbow bend, each way", 110, 10, 170), turnSpeed,
+    ],
+    urdf: (v) => robot("arm",
+      link("base_link", { radius: 0.08, length: v.base }, [0, 0, v.base / 2], DARK) +
+      joint("base_turn", "revolute", "base_link", "turntable", [0, 0, v.base], moves("0 0 1", rad(-170), rad(170), rad(v.speed))) +
+      link("turntable", { radius: 0.065, length: 0.06 }, [0, 0, 0.03], ORANGE) +
+      joint("shoulder", "revolute", "turntable", "upper_arm", [0, 0, 0.06], moves("0 1 0", rad(-v.bend), rad(v.bend), rad(v.speed))) +
+      link("upper_arm", { box: [0.06, 0.06, v.upper] }, [0, 0, v.upper / 2], ORANGE) +
+      joint("elbow", "revolute", "upper_arm", "forearm", [0, 0, v.upper], moves("0 1 0", rad(-v.bend), rad(v.bend), rad(v.speed))) +
+      link("forearm", { box: [0.045, 0.045, v.fore] }, [0, 0, v.fore / 2], LIGHT) +
+      joint("wrist", "fixed", "forearm", "hand", [0, 0, v.fore]) +
+      link("hand", { box: [0.03, 0.09, 0.03] }, [0, 0, 0.015], DARK)),
+  },
+  {
+    id: "pan_tilt", title: "Pan-tilt", blurb: "A camera mount that turns and nods",
+    variables: [
+      metres("post", "Post height", 0.2, 0.05, 2), metres("camera", "Camera width", 0.1, 0.03, 0.5),
+      degrees("pan", "Pan range, each way", 160, 10, 175), degrees("tilt", "Tilt range, each way", 60, 5, 90), turnSpeed,
+    ],
+    urdf: (v) => robot("pan_tilt",
+      link("base_link", { radius: 0.05, length: v.post }, [0, 0, v.post / 2], DARK) +
+      joint("pan", "revolute", "base_link", "yoke", [0, 0, v.post], moves("0 0 1", rad(-v.pan), rad(v.pan), rad(v.speed))) +
+      link("yoke", { box: [0.05, 0.05, 0.08] }, [0, 0, 0.04], ORANGE) +
+      joint("tilt", "revolute", "yoke", "camera", [0, 0, 0.08], moves("0 1 0", rad(-v.tilt), rad(v.tilt), rad(v.speed))) +
+      link("camera", { box: [0.08, v.camera, 0.06] }, [0.03, 0, 0.03], LIGHT) +
+      joint("lens_mount", "fixed", "camera", "lens", [0.07, 0, 0.03]) +
+      link("lens", { box: [0.03, 0.03, 0.03] }, [0.015, 0, 0], DARK)),
+  },
+  {
+    id: "slide_gripper", title: "Gripper on a slide", blurb: "Slides along a rail and opens its jaws",
+    variables: [
+      metres("rail", "Rail length", 0.6, 0.2, 3), metres("height", "Rail height", 0.4, 0.25, 2), metres("opening", "Jaw opening", 0.08, 0.02, 0.3),
+      { key: "speed", label: "Fastest slide speed", unit: "m/s", min: 0.01, max: 2, step: 0.01, value: 0.25 },
+    ],
+    urdf: (v) => robot("slide_gripper",
+      link("base_link", { box: [0.06, 0.06, v.height] }, [0, 0, v.height / 2], DARK) +
+      joint("rail_mount", "fixed", "base_link", "rail", [0, 0, v.height]) +
+      link("rail", { box: [v.rail, 0.05, 0.03] }, [v.rail / 2, 0, 0.015], LIGHT) +
+      joint("slide", "prismatic", "rail", "carriage", [0.1, 0, 0], moves("1 0 0", 0, v.rail - 0.15, v.speed)) +
+      link("carriage", { box: [0.08, v.opening + 0.06, 0.05] }, [0, 0, -0.025], ORANGE) +
+      joint("grip", "prismatic", "carriage", "left_jaw", [0, 0.01, -0.05], moves("0 1 0", 0, v.opening / 2, v.speed)) +
+      link("left_jaw", { box: [0.03, 0.015, 0.09] }, [0, 0, -0.045], DARK) +
+      joint("grip_right", "prismatic", "carriage", "right_jaw", [0, -0.01, -0.05], moves("0 -1 0", 0, v.opening / 2, v.speed) + `<mimic joint="grip" multiplier="1" offset="0"/>`) +
+      link("right_jaw", { box: [0.03, 0.015, 0.09] }, [0, 0, -0.045], DARK)),
+  },
+];
+export const defaultsOf = (p: Preset) => Object.fromEntries(p.variables.map((v) => [v.key, v.value]));

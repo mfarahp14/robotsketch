@@ -1,0 +1,81 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { timeline } from "../src/motion";
+import { PRESETS, defaultsOf } from "../src/presets";
+import { starterPoses } from "../src/project";
+import { type Robot, drivenJoints, parseUrdf, toShown } from "../src/robot";
+import { packageName, rosWorkspace } from "../src/ros/export";
+import { SNIPPETS, type Step, snippetById } from "../src/snippets";
+
+/** Runs the exported Python with a stand-in Robot that records moves instead of using ROS. */
+const RECORDER = `
+import json, sys, types, pathlib, importlib
+pkg, root = sys.argv[1:]
+sys.path.insert(0, root)
+from importlib import import_module
+motion = import_module(pkg + ".motion")
+poses = json.load(open(pathlib.Path(root) / "poses.json"))
+joints = motion.read_joints(open(pathlib.Path(root) / "urdf/robot.urdf").read())
+log, at = [], {n: min(j.upper, max(j.lower, 0)) for n, j in joints.items()}
+class Robot:
+    def pose(self, name): return poses[name]
+    def move_to(self, targets, seconds):
+        global at
+        motion.check_targets(joints, targets)
+        goal = {**at, **targets}
+        log.append({"to": goal, "duration": motion.safe_duration(joints, at, goal, seconds, 0.5)})
+        at = goal
+fake = types.ModuleType(pkg + ".robot"); fake.run = lambda p: p(Robot())
+sys.modules[pkg + ".robot"] = fake
+import_module(pkg + ".browser_program").main()
+print(json.dumps(log))
+`;
+
+function check(robot: Robot) {
+  const joints = drivenJoints(robot);
+  const ctx = { joints, poses: starterPoses(robot) };
+  const steps: Step[] = SNIPPETS.map((s, i) => ({ id: i, snippet: s.id, values: s.defaults(ctx) }));
+  const files = rosWorkspace({ robot, assets: new Map(), poses: ctx.poses, steps, repeat: false, speed: 0.5 });
+  const pkg = packageName(robot.name);
+  const dir = mkdtempSync(join(tmpdir(), "robotsketch-"));
+  try {
+    for (const [path, data] of files) { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), data); }
+    const src = join(dir, `${pkg}_ws/src/${pkg}`);
+    writeFileSync(join(src, "poses.json"), JSON.stringify(ctx.poses));
+    writeFileSync(join(dir, "recorder.py"), RECORDER);
+    const log = JSON.parse(execFileSync("python3", [join(dir, "recorder.py"), pkg, src], { encoding: "utf8" }));
+    const segs = timeline(robot, steps.map((s) => snippetById(s.snippet).plan(s.values, ctx)), 0.5);
+    expect(log.length).toBe(segs.length);
+    segs.forEach((seg, i) => {
+      expect(log[i].duration).toBeCloseTo(seg.duration, 6);
+      for (const j of joints) expect(log[i].to[j.name]).toBeCloseTo(toShown(j, seg.to[j.name]), 6);
+    });
+  } finally { rmSync(dir, { recursive: true }); }
+}
+
+describe("ROS export", () => {
+  it.each(PRESETS)("moves the $id exactly as the browser does", (p) => check(parseUrdf(p.urdf(defaultsOf(p)))));
+
+  it("handles awkward names and a range that leaves out zero", () => check(parseUrdf(
+    `<robot name="2 Fast &amp; Ünusual"><link name="a"/><link name="b"/><joint name="it's &quot;odd&quot;" type="revolute">
+     <parent link="a"/><child link="b"/><limit lower="0.50001" upper="0.9" velocity="0"/></joint></robot>`)));
+
+  it("makes valid package names", () => {
+    expect(["Arm", "my_robot", "2 Fast", "--", "a--B"].map(packageName)).toEqual(["arm_robot", "my_robot", "fast_robot", "my_robot", "a_b_robot"]);
+  });
+
+  it("replaces motor setup, keeps everything else, and brings meshes", () => {
+    const robot = parseUrdf(`<robot name="m"><link name="a"><visual><geometry><mesh filename="package://x/meshes/a b.stl"/></geometry></visual></link><link name="b"/>
+      <joint name="j" type="revolute"><parent link="a"/><child link="b"/><limit lower="0" upper="1" velocity="1" effort="1"/></joint>
+      <gazebo reference="a"><mu1>0.3</mu1></gazebo><ros2_control name="old" type="system"/></robot>`);
+    const files = rosWorkspace({ robot, assets: new Map([["bot/meshes/a b.stl", new Uint8Array([1])]]), poses: {}, steps: [], repeat: false, speed: 1 });
+    const xml = files.get("m_robot_ws/src/m_robot/urdf/robot.urdf") as string;
+    expect(xml).toContain("<mu1>0.3</mu1>");
+    expect(xml).not.toContain('name="old"');
+    expect(xml).toContain("package://m_robot/meshes/bot/meshes/a_b.stl");
+    expect(files.has("m_robot_ws/src/m_robot/meshes/bot/meshes/a_b.stl")).toBe(true);
+  });
+});
