@@ -139,11 +139,12 @@ export class Viewer {
   /** Whether the view steps back when the robot outgrows it. Stops once someone zooms or slides the view themselves. */
   private follows = true;
   private look(): void { if (this.follows && this.outgrown()) this.fit(); else this.draw(); }
+  /** Whether the robot is about to leave the picture. */
   private outgrown(): boolean {
     const box = new THREE.Box3().setFromObject(this.body);
     if (box.isEmpty()) return false;
     this.camera.updateMatrixWorld();
-    return corners(box).some((c) => { c.project(this.camera); return Math.max(Math.abs(c.x), Math.abs(c.y)) > 1; });
+    return corners(box).some((c) => { c.project(this.camera); return Math.max(Math.abs(c.x), Math.abs(c.y)) > 0.95; });
   }
   /** A small picture of the robot alone, for the library's list. */
   portrait(width: number, height: number): string {

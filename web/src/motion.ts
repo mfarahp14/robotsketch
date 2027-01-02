@@ -48,13 +48,14 @@ export function timeline(robot: Robot, steps: Move[][], speed: number, wheels: W
 }
 export const totalTime = (segments: Segment[]) => { const last = segments.at(-1); return last ? last.start + last.duration : 0; };
 
-export function sample(segments: Segment[], t: number): { positions: Positions; place: Place; step: number } | null {
-  const s = segments.find((x) => t < x.start + x.duration) ?? segments.at(-1);
+/** Where everything is at time `t`, and which move (counted over the whole program) and step that's in. */
+export function sample(segments: Segment[], t: number): { positions: Positions; place: Place; step: number; move: number } | null {
+  const i = segments.findIndex((x) => t < x.start + x.duration), move = i < 0 ? segments.length - 1 : i, s = segments[move];
   if (!s) return null;
   const u = Math.min(1, Math.max(0, (t - s.start) / s.duration));
   const k = u * u * (3 - 2 * u); // the cubic ROS's trajectory controller follows between two stops
   return {
     positions: Object.fromEntries(Object.keys(s.to).map((n) => [n, s.from[n] + (s.to[n] - s.from[n]) * k])),
-    place: drive(s.place, s.distance * k, s.turn * k), step: s.step,
+    place: drive(s.place, s.distance * k, s.turn * k), step: s.step, move,
   };
 }

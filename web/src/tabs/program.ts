@@ -1,23 +1,17 @@
 // The third tab: building a program out of snippets.
-import { $, button, count, h, icon, iconButton, numberBox, picker } from "../dom";
-import { type Field, SNIPPETS, type Step, type Values, answer, snippetById } from "../snippets";
+import { $, count, h, icon, iconButton } from "../dom";
+import { SNIPPETS, type Values, answer, snippetById } from "../snippets";
+import { answersForm } from "./answers";
 import type { App } from "./app";
+import { lessonLink } from "./lesson";
 
 export function programTab(app: App) {
   const { session, change } = app;
   let added = false; // a step, just now
 
-  function fieldView(step: Step, f: Field, set: (v: Values[string]) => void) {
-    const id = `s${step.id}-${f.key}`, v = step.values[f.key];
-    if (f.kind === "joint") return h("label", { className: "field wide" }, f.label, picker(id, session.ctx.joints.map((j) => j.name), v as string, set));
-    if (f.kind === "pose") return h("label", { className: "field" }, f.label, picker(id, Object.keys(session.ctx.poses), v as string, set));
-    if (f.kind === "number") return h("label", { className: "field" }, `${f.label}${f.unit ? ` (${f.unit})` : ""}`, numberBox(id, v, f, set));
-    const list = v as string[];
-    return h("div", { className: "field wide stack" }, h("span", { className: "soft" }, f.label),
-      h("div", { className: "row" }, ...list.map((p, i) => h("span", { className: "chip" },
-        picker(`${id}-${i}`, Object.keys(session.ctx.poses), p, (x) => set(list.with(i, x))),
-        iconButton(`${id}-x-${i}`, "close", `Remove ${p}`, () => set(list.toSpliced(i, 1))))),
-      button(`${id}-add`, "Add pose", () => set([...list, Object.keys(session.ctx.poses)[0] ?? ""]))));
+  function add(snippet: string, values: Values): void {
+    change((d) => { d.steps.push({ id: Math.max(0, ...d.steps.map((x) => x.id)) + 1, snippet, values }); });
+    added = true;
   }
 
   function programSection(found: string[][]) {
@@ -41,17 +35,17 @@ export function programTab(app: App) {
               iconButton(`step-up-${step.id}`, "up", `Move step ${i + 1} up`, () => swap(i, i - 1), { className: "quiet", disabled: i === 0 }),
               iconButton(`step-down-${step.id}`, "down", `Move step ${i + 1} down`, () => swap(i, i + 1), { className: "quiet", disabled: i === session.doc.steps.length - 1 }),
               iconButton(`step-x-${step.id}`, "close", `Remove step ${i + 1}`, () => change((d) => { d.steps.splice(i, 1); }), { className: "quiet" })),
-            h("div", { className: "pair" }, ...s.fields(session.ctx, step.values).map((f) => fieldView(step, f, (v) => edit(i, f.key, v)))),
+            answersForm(`s${step.id}`, step, session.ctx, (key, v) => edit(i, key, v)),
             ...found[i].map((p) => h("p", { className: "bad" }, p)),
-            session.low.has(i) && h("p", { className: "bad" }, "Part of the robot goes through the floor in this step. A real or simulated one would get stuck."));
+            session.low.has(i) && h("p", { className: "bad" }, "Part of the robot goes through the floor in this step. A real or simulated one would get stuck."),
+            lessonLink(app, `how-step-${step.id}`, s));
         }),
         h("h3", { className: "gap" }, "Add a snippet"),
-        ...SNIPPETS.filter((s) => !s.unfit(session.ctx)).map((s) => h("button", {
-          type: "button", id: `add-${s.id}`, className: "choice",
-          onclick: () => change((d) => { d.steps.push({ id: Math.max(0, ...d.steps.map((x) => x.id)) + 1, snippet: s.id, values: s.defaults(session.ctx) }); added = true; }),
-        }, h("b", {}, icon("plus"), s.title), h("span", {}, s.blurb))),
+        ...SNIPPETS.filter((s) => !s.unfit(session.ctx)).map((s) => h("div", { className: "offer" },
+          h("button", { type: "button", id: `add-${s.id}`, className: "choice", onclick: () => add(s.id, s.defaults(session.ctx)) }, h("b", {}, icon("plus"), s.title), h("span", {}, s.blurb)),
+          lessonLink(app, `how-${s.id}`, s))),
         unfit.length > 0 && h("details", {}, h("summary", {}, `${count(unfit.length, "snippet")} this robot can't use`),
-          h("ul", {}, ...unfit.map((s) => h("li", {}, `${s.title}: ${s.unfit(session.ctx)}`)))),
+          h("ul", {}, ...unfit.map((s) => h("li", {}, lessonLink(app, `how-${s.id}`, s, s.title), `: ${s.unfit(session.ctx)}`)))),
         h("label", { className: "check" }, h("input", { id: "repeat", type: "checkbox", checked: session.doc.repeat, onchange: (e: Event) => change((d) => { d.repeat = (e.target as HTMLInputElement).checked; }) }), "Repeat until stopped"),
         h("label", { className: "slider" }, h("span", {}, "Top speed, as a share of each joint's limit"), out, speed),
         h("p", { className: "soft" }, "Moves that would go faster than this take longer instead."),
@@ -60,6 +54,8 @@ export function programTab(app: App) {
 
   return {
     draw: (found: string[][]) => [programSection(found)],
+    /** Adds a step at the end. */
+    add,
     /** Brings a step that was just added into view, once it's on the page. */
     drawn() {
       if (added) $(`step-${session.doc.steps.length - 1}`)?.scrollIntoView({ block: "nearest", behavior: matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });

@@ -20,7 +20,9 @@ export class Player {
 
   get total() { return totalTime(this.program.segments); }
   /** The program step being done, if playing has begun. */
-  get step(): number | null { return this.now > 0 ? sample(this.program.segments, this.now)?.step ?? null : null; }
+  get step(): number | null { return this.at()?.step ?? null; }
+  /** The same for the move, counted over the whole program. */
+  get move(): number | null { return this.at()?.move ?? null; }
   /** The places this program drives through, in order. Empty if it doesn't drive. */
   get path(): Place[] {
     const { segments } = this.program;

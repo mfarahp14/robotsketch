@@ -119,11 +119,13 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
   return { xml, meshes, root: bolt ? "world" : robot.root, height, view: { centre: space.getCenter(new Vector3()).add(new Vector3(0, 0, raised)), size: space.getSize(new Vector3()).length() } };
 }
 
+/** The line of Python that runs a step. */
+export function callOf(s: Step): string {
+  const { python } = snippetById(s.snippet);
+  return `${python.name}(robot, ${Object.entries(python.args(s.values)).map(([k, v]) => `${k}=${lit(v)}`).join(", ")})`;
+}
 export function programPy(steps: Step[], repeat: boolean): string {
-  const calls = steps.flatMap((s, i) => {
-    const { python, title } = snippetById(s.snippet);
-    return [`robot.step(${lit(`${i + 1}. ${title}`)})`, `${python.name}(robot, ${Object.entries(python.args(s.values)).map(([k, v]) => `${k}=${lit(v)}`).join(", ")})`];
-  });
+  const calls = steps.flatMap((s, i) => [`robot.step(${lit(`${i + 1}. ${snippetById(s.snippet).title}`)})`, callOf(s)]);
   const body = repeat && calls.length ? ["while True:", ...calls.map((c) => `    ${c}`)] : calls.length ? calls : ["pass"];
   const used = [...new Set(steps.map((s) => snippetById(s.snippet).python.name))].sort();
   return `"""The program you made in the browser.

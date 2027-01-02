@@ -1,6 +1,6 @@
 import type { Move } from "../motion";
 import type { Wheels } from "../wheels";
-import { type DrivenJoint, toShown, unitOf } from "../robot";
+import { type DrivenJoint, restOf, toShown, unitOf } from "../robot";
 
 /** Saved poses, in degrees and metres. */
 export type Poses = Record<string, Record<string, number>>;
@@ -33,6 +33,35 @@ export interface Snippet {
   plan(values: Values, ctx: Context): Move[];
   /** The Python function that does the same on the robot, and how to call it. */
   python: { name: string; source: string; args(values: Values): Record<string, string | number | string[]> };
+  lesson: Lesson;
+}
+
+/** What a snippet's teaching page says. Words between `backticks` are code. The moves, the Python call and the way to the
+ *  next page aren't written here: they're worked out, so they can't go out of date. */
+export interface Lesson {
+  /** When to reach for this snippet. */
+  use: string;
+  /** What the robot does, in order. */
+  how: string[];
+  /** Pieces of the Python and what each means, in the order they come. What `robot` can do is explained once, in lesson.ts. */
+  code: [piece: string, means: string][];
+  /** Things to try on the example. */
+  tasks: Task[];
+  /** What people run into, and what to make of it. */
+  trouble: [sign: string, answer: string][];
+  /** The starting robot that shows it when the open one can't. */
+  on: string;
+  /** Poses for that robot, where the ones it starts with don't make a good example. */
+  poses?: Poses;
+  /** A program to watch with this snippet in it once, or why this robot can't show it. Left out, it's one step with the starting answers. */
+  example?(ctx: Context): [snippet: string, values: Values][] | string;
+}
+export interface Task {
+  ask: string;
+  /** What to change in the example's answers, or null if this robot doesn't have what it takes. */
+  solve(values: Values, ctx: Context): Values | null;
+  /** What there is to notice. */
+  see: string;
 }
 
 export const needsJoint = (ctx: Context) => (ctx.joints.length ? null : "This robot has no joints with limits to move.");
@@ -50,6 +79,12 @@ export function shownLimits(j: DrivenJoint): { min: number; max: number; step: n
     step: 1 / k, unit: unitOf(j),
   };
 }
+export const NOWHERE = "It has no saved pose away from where it starts. You can make one on the Poses tab.";
+/** A saved pose that isn't where the robot starts, so that going there is something to see. */
+export const elsewhere = (ctx: Context) => Object.keys(ctx.poses).find((name) => ctx.joints.some((j) => {
+  const start = toShown(j, restOf(j)), { min, max } = shownLimits(j);
+  return Math.abs((ctx.poses[name][j.name] ?? start) - start) > (max - min) * 0.01;
+}));
 export const byName = (ctx: Context, name: unknown) => ctx.joints.find((j) => j.name === name);
 /** The numbers a joint can be at. Any at all, for one that isn't there: that is a problem of its own. */
 export const rangeOf = (j: DrivenJoint | undefined) => (j ? shownLimits(j) : { min: -Infinity, max: Infinity, step: 1, unit: "" });

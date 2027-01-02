@@ -33,6 +33,17 @@ export interface Change {
   /** Something the person should hear about. Empty if nothing. */
   note: string;
 }
+/** What a program makes the robot do. */
+export interface Outcome {
+  /** The program as timed motion. Empty while any step has a problem. */
+  segments: Segment[];
+  /** Where playing goes back to at the end of a program that repeats. */
+  loopFrom: number | null;
+  /** What's wrong with each step's answers. */
+  problems: string[][];
+  /** The steps that would put part of the robot through the floor. */
+  low: Set<number>;
+}
 export type Store = Pick<Storage, "getItem" | "setItem">;
 const SAVE_KEY = "robotsketch-v1", UNREADABLE_KEY = "robotsketch-unreadable";
 const MOVED = "Poses and steps were adjusted to fit the new limits.";
@@ -59,16 +70,23 @@ function docFor(source: Doc["source"], files: Assets = new Map(), fixed?: boolea
   return Object.assign(d, starter(robot, measureMeshes(robot, files), d.fixed));
 }
 
-export class Session {
+/** Works out what a program makes a robot do. */
+function outcomeOf(robot: Robot, measures: Measures, ctx: Context, { steps, repeat, speed, fixed }: Pick<Doc, "steps" | "repeat" | "speed" | "fixed">): Outcome {
+  const wheels = typeof ctx.wheels === "string" ? null : ctx.wheels, found = steps.map((s) => problems(s, ctx));
+  const moves = found.some((p) => p.length) ? [] : steps.map((s) => snippetById(s.snippet).plan(s.values, ctx));
+  const once = timeline(robot, moves, speed, wheels);
+  // The first pass starts from rest and later ones from wherever the last ended, so they can differ.
+  const segments = repeat ? timeline(robot, [...moves, ...moves], speed, wheels).map((s) => ({ ...s, step: s.step % moves.length })) : once;
+  return { segments, loopFrom: repeat && once.length ? totalTime(once) : null, problems: found, low: stepsUnderFloor(robot, measures, fixed, once) };
+}
+
+export class Session implements Outcome {
   doc!: Doc;
   robot!: Robot;
   ctx!: Context;
-  /** The program as timed motion. Empty while any step has a problem. */
   segments: Segment[] = [];
-  /** Where playing goes back to at the end of a program that repeats. */
   loopFrom: number | null = null;
   problems: string[][] = [];
-  /** The steps that would put part of the robot through the floor. */
   low = new Set<number>();
   findings: Finding[] = [];
   /** 3D files the robot names that aren't here or can't be read. */
@@ -117,6 +135,8 @@ export class Session {
     edit(next);
     return parseUrdf(urdfOf(next));
   }
+  /** What another program would make this robot do. The open one stays as it is. */
+  rehearse(steps: Step[]): Outcome { return outcomeOf(this.robot, this.measures, this.ctx, { ...this.doc, steps, repeat: false }); }
   openPreset(id: string): Change { return this.commit(docFor(presetSource(id))); }
 
   /** Opens an imported robot with the files it came with. If it's the robot that's already open
@@ -189,15 +209,9 @@ export class Session {
     const robot = edited ? parseUrdf(xml) : this.robot;
     const files = (next.source.kind === "import" && this.files.get(next.source.files)) || new Map();
     const measures = edited ? measureMeshes(robot, files) : this.measures;
-    const ctx = contextOf(robot, next.poses, measures, next.fixed), wheels = typeof ctx.wheels === "string" ? null : ctx.wheels;
-    const found = next.steps.map((s) => problems(s, ctx));
-    const moves = found.some((p) => p.length) ? [] : next.steps.map((s) => snippetById(s.snippet).plan(s.values, ctx));
-    const once = timeline(robot, moves, next.speed, wheels);
-    // The first pass starts from rest and later ones from wherever the last ended, so they can differ.
-    const segments = next.repeat ? timeline(robot, [...moves, ...moves], next.speed, wheels).map((s) => ({ ...s, step: s.step % moves.length })) : once;
-    const loopFrom = next.repeat && once.length ? totalTime(once) : null;
+    const ctx = contextOf(robot, next.poses, measures, next.fixed), outcome = outcomeOf(robot, measures, ctx, next);
     // Nothing above changes the session, so a robot that can't be used leaves it as it was.
-    Object.assign(this, { doc: next, robot, ctx, problems: found, segments, loopFrom, low: stepsUnderFloor(robot, measures, next.fixed, once) });
+    Object.assign(this, { doc: next, robot, ctx }, outcome);
     if (edited) this.inspect();
     this.write(SAVE_KEY, JSON.stringify(next));
     const ratio = size && this.size() ? this.size() / size : 1;

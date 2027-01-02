@@ -30,8 +30,7 @@ function folder(name, { size = 0.1, limits = 'lower="-1" upper="1"', effort = 5,
   return join(dir, name);
 }
 
-async function main() {
-  const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+async function onComputer(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -115,6 +114,35 @@ async function main() {
   check("no two controls share an id", await page.evaluate(() => { const ids = [...document.querySelectorAll("[id]")].map((e) => e.id); return new Set(ids).size === ids.length; }));
   check("new steps are ready to play", await page.isEnabled("#play") && (await count("#panel .step .bad")) === 0);
 
+  // lessons
+  const address = () => page.evaluate(() => location.hash), focused = () => page.evaluate(() => document.activeElement.id);
+  const steps = await count("#panel .step");
+  await page.click("#how-step-1"); await settle();
+  check("a step opens the lesson about its snippet", (await page.textContent("#lesson")) === "Move a joint" && (await address()) === "#learn-move-joint" && (await focused()) === "lesson");
+  check("undo waits until the lesson is closed", await page.isDisabled("#undo"));
+  await page.click("#lesson-back"); await settle();
+  check("closing it goes back to where it was opened", (await count("#lesson")) === 0 && (await focused()) === "how-step-1" && (await address()) === "");
+  await page.goBack(); await settle(); check("the browser's Back button works too", (await count("#lesson")) === 1);
+  await page.click("#tab-program"); await settle(); await page.click("#how-sweep"); await settle();
+  await page.click("#watch-it"); await page.waitForTimeout(700);
+  check("watching lights up the move and its line of Python", (await count("#moves .now")) === 1 && (await page.textContent("#source .now")).includes("robot.move_to({joint: start}") && (await page.textContent("#doing")) === "Example: Sweep a joint");
+  await page.fill("#try-times", "4"); await page.press("#try-times", "Enter"); await settle();
+  check("a changed blank changes the Python and the moves", (await page.textContent("#call")).includes("times=4") && (await count("#moves li")) === 9);
+  await page.fill("#try-end", "999"); await page.press("#try-end", "Enter"); await settle();
+  check("a wrong one is explained and can't be added", (await count("#watch .bad")) === 1 && await page.isDisabled("#lesson-add") && await page.isDisabled("#play"));
+  await page.click("#show-0"); await settle();
+  check("a task can be shown", (await page.textContent("#call")).includes("times=5") && (await page.textContent("#play")) === "Pause" && (await count(".see")) === 1);
+  await page.click("#lesson-add"); await settle();
+  check("the example can be added to the program", (await count("#lesson")) === 0 && (await count("#panel .step")) === steps + 1 && (await page.inputValue(`#step-${steps} input[id$=times]`)) === "5");
+  await page.click("#undo"); await settle(); check("and undone like any step", (await count("#panel .step")) === steps);
+  const seen = async () => (await page.locator("#view").screenshot()).toString("base64"), mine = await seen();
+  await page.click("#panel details summary"); await page.click("#how-drive"); await settle();
+  check("a robot without wheels is lent one", (await page.textContent("#borrowed")).includes("rover") && (await count("#lesson-add")) === 0 && (await seen()) !== mine);
+  await page.click("#lesson-next"); await settle(); check("lessons lead on to the next", (await page.textContent("#lesson")) === "Turn" && (await address()) === "#learn-turn");
+  await page.click("#tab-program"); await settle(); check("a tab closes the lesson and brings the robot back", (await count("#lesson")) === 0 && (await page.textContent("#doing")) === `${steps} steps` && (await address()) === "");
+  await page.goto("about:blank"); await page.goto(`${url}#learn-scan`); await page.waitForSelector("#lesson"); check("a link leads straight to a lesson", (await page.textContent("#lesson")) === "Scan an area");
+  await page.click("#lesson-back"); await settle(); check("whose Back button leads to the program", (await count("#add-sweep")) === 1);
+
   // wheels
   check("a bolted arm isn't offered driving", (await count("#add-drive")) === 0);
   await tab("robot"); await page.click("#preset-rover"); await settle(); await tab("program");
@@ -159,13 +187,20 @@ async function main() {
     check(`${name} is explained`, (await notice()).includes(says), await notice());
   }
   check("no errors on the page", !errors.length, errors);
+}
 
+async function onPhone(browser) {
   const phone = await browser.newPage({ viewport: { width: 375, height: 740 } });
   await phone.goto(url); await phone.waitForSelector("#play:enabled");
   for (const id of ["robot", "poses", "program", "export"]) {
     await phone.click(`#tab-${id}`); await phone.waitForTimeout(100);
     const fit = await phone.evaluate(() => [document.documentElement.scrollWidth, document.querySelector("#panel h2").getBoundingClientRect().top - document.getElementById("tabs").getBoundingClientRect().bottom]);
     check(`${id} fits a phone and starts at its heading`, fit[0] <= 375 && fit[1] >= 0, fit);
+  }
+  for (const name of ["go-to-pose", "play-sequence", "move-joint", "sweep", "pick-and-place", "scan", "drive", "turn", "drive-shape", "wait"]) {
+    await phone.evaluate((to) => { location.hash = `learn-${to}`; }, name); await phone.waitForTimeout(150);
+    const wide = await phone.evaluate(() => [document.querySelector("#lesson").textContent, document.documentElement.scrollWidth, document.querySelector("#lesson").getBoundingClientRect().top - document.getElementById("tabs").getBoundingClientRect().bottom]);
+    check(`the lesson on ${name} fits a phone and starts at its heading`, wide[1] <= 375 && wide[2] >= 0 && wide[2] < 60, wide);
   }
   await phone.click("#tab-poses"); await phone.waitForTimeout(100); await phone.click("#pose-save"); await phone.waitForTimeout(150);
   const note = await phone.evaluate(() => {
@@ -174,6 +209,11 @@ async function main() {
     return { onTop: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el, clear: r.bottom <= document.getElementById("transport").getBoundingClientRect().top };
   });
   check("messages on a phone are seen, clear of the controls", note.onTop && note.clear, JSON.stringify(note));
+}
+
+async function main() {
+  const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+  await Promise.all([onComputer(browser), onPhone(browser)]);
   await browser.close();
 }
 main().catch((e) => { console.error(e); failed++; }).finally(() => { rmSync(dir, { recursive: true }); process.exit(failed ? 1 : 0); });

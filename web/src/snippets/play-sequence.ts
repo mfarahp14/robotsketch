@@ -1,4 +1,4 @@
-import { type Snippet, needsJoint, seconds, times } from "./types";
+import { NOWHERE, type Snippet, elsewhere, needsJoint, seconds, times } from "./types";
 
 export const playSequence: Snippet = {
   id: "play_sequence", title: "Play a sequence", blurb: "Move through several saved poses in order",
@@ -16,5 +16,31 @@ export const playSequence: Snippet = {
             robot.move_to(robot.pose(pose), seconds)
 `,
     args: (v) => ({ poses: v.poses, seconds: v.seconds, times: v.times }),
+  },
+  lesson: {
+    on: "arm",
+    use: "Use it for anything with several positions in a row: a wave, a dance, or a round of places to visit.",
+    how: [
+      "Goes to the first pose in the list and comes to a stop.",
+      "Goes on to the next one, until the list is done.",
+      "Starts the list again if you asked for more than one round.",
+    ],
+    code: [
+      ["for _ in range(times):", "Do everything under this line as many times as you asked. The `_` is a name for a count that nobody needs."],
+      ["for pose in poses:", "Take the poses one by one, in order. While it's busy with one, `pose` is that one's name."],
+      ["robot.move_to(robot.pose(pose), seconds)", "Look that pose up and go there. The next one has to wait until the robot arrives."],
+    ],
+    example: (ctx) => {
+      const there = elsewhere(ctx), back = Object.keys(ctx.poses).find((name) => name !== there);
+      return there ? [["play_sequence", { poses: back ? [there, back] : [there], seconds: 2, times: 1 }]] : NOWHERE;
+    },
+    tasks: [
+      { ask: "Go round three times.", solve: () => ({ times: 3 }), see: "One number changed. The outer loop does the rest." },
+      { ask: "Put the first pose in the list twice in a row. What does the robot do?", solve: (v) => ({ poses: [(v.poses as string[])[0], ...(v.poses as string[])] }), see: "The second time it holds still for as long as a move takes, because it's already there." },
+    ],
+    trouble: [
+      ["It waits before its first move", "The first pose in the list is where the robot already is. Take it off the front."],
+      ["It stops at every pose", "Every move here begins and ends standing still. That makes it predictable, but it can't run through a pose without stopping."],
+    ],
   },
 };

@@ -24,6 +24,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<s
   el.append(...children.filter((c): c is Node | string => !!c));
   return el;
 }
+/** Plain text in which words between `backticks` are code. */
+export const worded = (text: string): Child[] => text.split("`").map((part, i) => (i % 2 ? h("code", {}, part) : part));
 export const button = (id: string, text: string, onclick: () => unknown, props: Record<string, unknown> = {}) =>
   h("button", { type: "button", id, onclick: () => attempt(onclick), ...props }, text);
 

@@ -35,4 +35,29 @@ export const scan: Snippet = {
 `,
     args: (v) => ({ along: v.along, left: v.left, right: v.right, down: v.down, top: v.top, bottom: v.bottom, rows: v.rows, seconds: v.seconds }),
   },
+  lesson: {
+    on: "pan_tilt",
+    use: "Use it to look over a table or a wall with a camera, or to spray or clean one in rows.",
+    how: [
+      "Moves two joints to the start of the first row: one goes from side to side, the other from row to row.",
+      "Sweeps along the row.",
+      "Moves on to the next row and sweeps back the other way, so no time goes on returning.",
+      "Stops at the end of the last row.",
+    ],
+    code: [
+      ["for row in range(rows):", "Count the rows. Python starts at 0, so three rows are 0, 1 and 2."],
+      ["(right, left) if row % 2 else (left, right)", "`row % 2` is what's left after dividing by 2: 0 for even rows, 1 for odd ones. Python reads 0 as no and 1 as yes, so every second row runs the other way."],
+      ["height = top + (bottom - top) * row / (rows - 1)", "Spread the rows evenly: the first at `top`, the last at `bottom`, the others in between."],
+      ["robot.move_to({along: start, down: height}, seconds / 2)", "Both joints move at once, to the start of the row."],
+      ["robot.move_to({along: end}, seconds)", "Then only one, along it."],
+    ],
+    tasks: [
+      { ask: "Look more closely: use six rows.", solve: () => ({ rows: 6 }), see: "The rows sit closer together, and still cover the same area." },
+      { ask: "Begin with the last row.", solve: (v) => ({ top: v.bottom, bottom: v.top }), see: "The sum that spreads the rows works in both directions." },
+    ],
+    trouble: [
+      ["The rows are curved", "Each joint turns about its own centre, so what it sweeps is part of a circle. For a camera that's fine. A straight line takes several joints working together, which this snippet doesn't do."],
+      ["There are gaps between the rows", "Use more rows, or bring the first and the last closer together."],
+    ],
+  },
 };

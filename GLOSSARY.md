@@ -8,6 +8,8 @@
 
 **Step**: one filled-in snippet in a program.
 
+**Lesson**: the teaching page about one snippet. It plays an **example**: a short program to watch and change that is never saved.
+
 **Program**: the steps of a robot, run from top to bottom.
 
 **Pose**: a saved, named position for the robot's joints.
