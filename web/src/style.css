@@ -73,6 +73,10 @@ h1 b { font-weight: 800; font-variation-settings: "MONO" 0, "CASL" 1; letter-spa
 #clear { position: absolute; pointer-events: none; left: calc(var(--side) + var(--edge)); right: 0; top: 0; bottom: var(--bar); }
 #side { position: absolute; z-index: 1; left: var(--edge); top: var(--top); bottom: var(--edge); width: var(--side); display: flex; flex-direction: column; }
 #panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: 20px; background: var(--sheet); }
+/* what scrolls fades out at both ends, so that it never seems to grow out of a tab */
+#panel::before, #panel::after { content: ""; position: sticky; z-index: 2; display: block; pointer-events: none; }
+#panel::before { top: 0; height: 16px; margin-bottom: -16px; background: linear-gradient(var(--sheet) 30%, transparent); }
+#panel::after { bottom: 0; height: 30px; margin-top: -30px; background: linear-gradient(transparent, var(--sheet)); }
 #tabs { display: flex; gap: 4px; padding: 0 18px; }
 #tabs button { flex: 1; gap: 5px; min-height: 42px; padding: 0 4px; border-radius: 12px 12px 0 0; background: color-mix(in oklab, var(--sheet) 38%, var(--paper)); font-size: 15px; font-weight: 600; }
 #tabs button:hover { background: color-mix(in oklab, var(--sheet) 65%, var(--paper)); }
@@ -128,17 +132,17 @@ input[type=range] { width: 100%; height: 32px; margin: 0; }
 input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
 input[type=file] { display: none; }
 .hold { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-.hold:active:not(:disabled) { background: var(--pen) padding-box !important; color: #fff; }
+.hold:active:not(:disabled) { background: var(--pen) !important; color: #fff; }
 .field { display: grid; align-content: start; gap: 5px; font-size: 14px; font-weight: 550; }
 .field .bad { margin: 0; font-size: 13.5px; line-height: 1.35; }
 [aria-invalid=true], [aria-invalid=true]:hover { border-color: var(--red) !important; box-shadow: inset 0 0 0 1px var(--red); }
 .dial { display: grid; grid-template-columns: 1fr auto 26px; align-items: center; gap: 10px; }
 .dial > span:first-child { overflow-wrap: anywhere; }
-.stepper { display: flex; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--rim); }
-.stepper:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.stepper { display: flex; height: 44px; border: 1.5px solid var(--rim); border-radius: 12px; transition: border-color var(--quick) ease-out; }
+.stepper:hover { border-color: var(--ink); }
+.stepper > * { min-height: 0 !important; }
 .stepper input { width: 74px; padding: 0 2px; border: 0; border-radius: 4px; background: none; text-align: center; }
-.stepper button { width: 42px; padding: 0; flex: none; border: 1.5px solid transparent; border-radius: 12px; background: var(--wash) padding-box; }
-.stepper button:hover:not(:disabled) { background: var(--wash-more) padding-box; }
+.stepper button { width: 42px; padding: 0; flex: none; border-radius: 10.5px; }
 .stepper :focus-visible { position: relative; z-index: 1; }
 .unit { color: var(--soft); font-size: 14px; }
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; }
@@ -155,8 +159,8 @@ input[type=file] { display: none; }
 .stack, .dials { display: grid; gap: 12px; }
 .stack > p { margin: 0; }
 .dials { gap: 8px; }
+h3 + .dials { margin-top: 10px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.top { align-items: start; flex-wrap: nowrap; margin-bottom: 4px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .answers .pair { gap: 5px 12px; }
 .answers .field { grid-row: span 3; grid-template-rows: subgrid; margin-bottom: 7px; } /* boxes side by side line up, whatever room their labels and problems take */
@@ -171,7 +175,7 @@ ul { margin: 0; padding-left: 20px; font-size: 14px; }
 details summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: pointer; }
 
 /* drawings: a robot on its paper, or a pose as a stick figure */
-.shot { display: block; aspect-ratio: 4 / 3; background-repeat: no-repeat; }
+.shot { display: block; aspect-ratio: 4 / 3; background: url(./library.webp) no-repeat; } /* said once here, as the whole sheet is in the page */
 .tile { display: grid; align-content: start; justify-content: stretch; justify-items: stretch; gap: 0; min-height: 0; padding: 0; background: none; color: var(--ink); text-align: left; font-size: 14px; line-height: 1.3; font-weight: 450; border-radius: 12px; }
 .tile:hover:not(:disabled) { background: none; }
 .tile .shot { border-radius: 12px; }
@@ -180,12 +184,12 @@ details summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: poi
 .tile:hover b { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 .tile[aria-pressed=true] .shot { box-shadow: 0 0 0 3px var(--sheet), 0 0 0 6px var(--pen); }
 .starters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 18px 0 22px; }
-.starters .shot { aspect-ratio: 1; background-size: 540% auto !important; }
+.starters .shot { aspect-ratio: 1; background-image: url(./presets.webp); }
 .wall { width: 100%; margin-bottom: 14px; }
 .strip { display: grid; grid-template-columns: repeat(4, 1fr); overflow: hidden; border-radius: 12px; }
 .strip .shot { border-radius: 0; }
 .wall b { display: flex; align-items: center; justify-content: space-between; font-size: 15px; }
-.sift { position: sticky; z-index: 1; top: 0; margin: 0 -24px; padding: 8px 24px 12px; background: var(--sheet); }
+.sift { position: sticky; z-index: 1; top: 0; margin: -12px -24px 0; padding: 22px 24px 8px; background: linear-gradient(var(--sheet) calc(100% - 10px), transparent); }
 .gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 14px; margin-top: 8px; }
 .real { width: 100%; }
 
@@ -201,7 +205,7 @@ details summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: poi
 .step, .end { position: relative; padding: 0 0 26px calc(var(--node) + 14px); scroll-margin: 16px; }
 .step::before { content: ""; position: absolute; left: calc(var(--node) / 2 - 1px); top: var(--node); bottom: 0; width: 2px; background: var(--ink); }
 .node { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: var(--node); height: var(--node); border: 2px solid var(--ink); border-radius: 50%; background: var(--wash-more); transition: background-color var(--quick) ease-out, color var(--quick) ease-out; }
-.step > .row { flex-wrap: nowrap; gap: 0; min-height: var(--node); margin-bottom: 8px; }
+.step > .row { flex-wrap: nowrap; gap: 0; min-height: var(--node); margin: 0 -9px 8px 0; } /* so that the last cross lines up with the boxes */
 .step h3 { margin: 0 auto 0 0; }
 .step.now .node { border-color: var(--pen); background: var(--pen); color: #fff; }
 .step.done .node { border-color: var(--pen); color: var(--pen); }
@@ -210,7 +214,6 @@ details summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: poi
 .end .node { border-style: dashed; background: var(--sheet); }
 .end h3 { margin: 0; line-height: var(--node); }
 .how { display: inline-block; padding: 5px 0; font-size: 14px; }
-.step .how { margin-top: 8px; }
 .offers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
 .offer { display: grid; grid-template-rows: 1fr auto; border-radius: 14px; background: var(--wash); }
 .offer button { display: grid; align-content: start; justify-items: start; gap: 3px; padding: 14px 14px 4px; border-radius: 14px; background: none; text-align: left; line-height: 1.3; }
@@ -233,7 +236,8 @@ details summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: poi
 .stick { width: 100%; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .stick circle { fill: var(--sheet); stroke-width: 2.2; }
 .save input { flex: 1; width: auto; }
-.ways { display: grid; grid-template: ". forward . up" auto "left . right ." auto ". back . down" auto / 1fr 1fr 1fr 1.2fr; gap: 6px; margin: 14px 0 12px; }
+.ways { position: relative; display: grid; grid-template: ". forward . up" auto "left hand right ." auto ". back . down" auto / 1fr 1fr 1fr 1.2fr; gap: 6px; margin: 14px 0 12px; }
+.ways::before { content: ""; grid-area: hand; place-self: center; width: 17px; height: 17px; border: 4px solid var(--pen); border-radius: 50%; } /* the pen in the robot's hand, which they move */
 .ways button { flex-direction: column; gap: 0; min-height: 58px; padding: 0; font-size: 13px; }
 .measured { grid-template-columns: 32px 1fr auto 26px; }
 .gauge { width: 32px; height: 32px; fill: none; stroke: color-mix(in oklab, var(--ink) 30%, var(--sheet)); stroke-width: 2.5; stroke-linecap: round; }
@@ -244,7 +248,7 @@ details summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: poi
 .terminal > div { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; align-items: center; padding: 11px 8px 11px 18px; }
 .terminal > div + div { border-top: 1px solid #ffffff26; }
 .terminal span { color: #c6c9ea; font-size: 13.5px; }
-.terminal code { grid-row: 2; font-size: 14px; overflow-wrap: anywhere; }
+.terminal code { grid-row: 2; font-size: 15px; }
 .terminal button { grid-row: 1 / 3; grid-column: 2; min-width: 44px; padding: 0; background: none; color: #c6c9ea; }
 .terminal button:hover:not(:disabled) { background: #ffffff24; color: #fff; }
 .terminal :focus-visible, pre:focus-visible { outline-color: #a7e3f4; outline-offset: -3px; }
@@ -253,10 +257,10 @@ details summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: poi
 .reading { --side: clamp(428px, 46vw, 620px); }
 .reading #panel { font-size: 16px; line-height: 1.6; }
 .reading #panel > section { max-width: 620px; padding: 0 clamp(24px, 2.6vw, 40px) 40px; }
-.reading #panel > section:first-child { padding-top: 18px; }
+.reading #panel > section:first-child { padding-top: 26px; }
 .reading h3 { margin-bottom: 10px; font-size: 21px; }
 .reading .soft { font-size: 15px; }
-.back { margin-left: -12px; padding: 0 14px 0 8px; background: none; }
+.back { margin: -8px 0 0 -12px; padding: 0 14px 0 8px; background: none; }
 .lessons { position: relative; display: flex; justify-content: space-between; margin: 8px 0 26px; }
 .lessons::before { content: ""; position: absolute; left: 18px; right: 18px; top: 50%; height: 2px; margin-top: -1px; background: var(--ink); }
 .lessons a { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border: 2px solid var(--ink); border-radius: 50%; background: var(--wash-more); color: var(--ink); transition: background-color var(--quick) ease-out; }
@@ -305,34 +309,24 @@ pre { margin: 10px 0 18px; padding: 12px 0; border-radius: 14px; background: var
 #notice:empty { display: none; }
 body.dropping #stage::after { content: "Drop the robot's files here"; position: absolute; z-index: 1; inset: 16px 16px 16px calc(var(--side) + 32px); display: grid; place-items: center; border: 3px dashed var(--ink); border-radius: 20px; background: var(--paper); font-size: 25px; font-weight: 800; font-variation-settings: "MONO" 0, "CASL" 1; }
 
-/* a phone, or a narrow window: the robot stays on top and the sheet slides under it */
-@media (max-width: 860px) {
-  :root { --edge: 0px; --side: 0px; --top: 60px; --bar: 84px; --see: 44svh; }
-  .reading { --side: 0px; }
-  html { scroll-padding-top: calc(var(--see) + 60px); }
-  body { overflow: visible; }
-  header { position: relative; left: 0; padding: 0 16px; }
-  #tools { left: auto; right: 8px; top: 2px; }
-  #tools span { width: auto; gap: 0; }
+/* a phone, or a small window: everything closer together */
+@media (max-width: 860px), (max-height: 520px) {
+  :root { --edge: 10px; --side: 46vw; --top: 52px; --bar: 84px; }
+  .reading { --side: 50vw; }
+  #tools { top: 4px; }
   #tools button, #tools span button { width: 44px; min-height: 44px; padding: 0; font-size: 0; gap: 0; }
   #tools #whole { background: none; }
   #tools .icon { width: 22px; height: 22px; }
-  #stage { position: sticky; z-index: 2; inset: 0 0 auto; height: var(--see); }
-  #side { position: static; display: block; width: auto; }
-  #tabs { position: sticky; z-index: 2; top: var(--see); padding: 8px 12px 0; background: var(--paper); }
   #tabs button { min-height: 44px; }
-  #panel { overflow: visible; min-height: calc(100svh - var(--see) - 52px); border-radius: 0; }
   #panel > section, .reading #panel > section { padding-inline: 18px; }
-  #name { left: 16px; top: 4px; right: 148px; font-size: 13px; }
+  #name { left: calc(var(--side) + var(--edge) + 16px); right: 60px; top: 8px; font-size: 13px; }
   #name b { font-size: 21px; }
-  #clear { top: 34px; }
-  #transport { left: 12px; right: 18px; bottom: 6px; gap: 14px; }
+  #transport { left: calc(var(--side) + var(--edge) + 12px); right: 18px; bottom: 6px; gap: 14px; }
   #play { min-width: 52px; min-height: 52px; padding: 0; font-size: 0; gap: 0; }
   #play .icon { width: 24px; height: 24px; }
   #doing, #clock { font-size: 13px; }
   #line { --high: 20px; margin-bottom: 20px; }
-  #notice { left: 50%; bottom: auto; top: calc(var(--see) - 96px); transform: translate(-50%, -100%); }
-  #loading:not(:empty) { top: auto; bottom: 96px; left: 10px; right: 10px; justify-content: space-between; }
+  #loading:not(:empty) { top: 56px; }
   .starters { gap: 10px; }
   .sift { position: static; }
   .drawing .quiet { min-width: 36px; min-height: 36px; }
@@ -345,6 +339,26 @@ body.dropping #stage::after { content: "Drop the robot's files here"; position: 
   .lessons a { width: 30px; height: 30px; }
   .lessons .icon { width: 16px; height: 16px; }
   .lessons a::after { inset: -8px -2px; }
+}
+/* not wide enough for both side by side: the robot stays on top and the sheet slides under it */
+@media (max-width: 860px) and (min-height: 521px), (max-width: 559px) {
+  :root { --edge: 0px; --side: 0px; --top: 60px; --see: 44svh; }
+  .reading { --side: 0px; }
+  html { scroll-padding-top: calc(var(--see) + 60px); }
+  body { overflow: visible; }
+  header { position: relative; left: 0; padding: 0 16px; }
+  #tools { left: auto; right: 8px; top: 2px; }
+  #tools span { width: auto; gap: 0; }
+  #stage { position: sticky; z-index: 2; inset: 0 0 auto; height: var(--see); }
+  #side { position: static; display: block; width: auto; }
+  #tabs { position: sticky; z-index: 2; top: var(--see); padding: 8px 12px 0; background: var(--paper); }
+  #panel { overflow: visible; min-height: calc(100svh - var(--see) - 52px); border-radius: 0; }
+  #panel::before { top: calc(var(--see) + 52px); }
+  #panel::after { display: none; }
+  #name { top: 4px; right: 148px; }
+  #clear { top: 34px; }
+  #notice { left: 50%; bottom: auto; top: calc(var(--see) - 96px); transform: translate(-50%, -100%); }
+  #loading:not(:empty) { top: auto; bottom: 96px; left: 10px; right: 10px; justify-content: space-between; }
   #source { max-height: 34svh; overflow-y: auto; }
   body.dropping #stage::after { inset: 10px; }
 }

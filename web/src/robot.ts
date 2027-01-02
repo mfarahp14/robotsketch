@@ -230,6 +230,8 @@ export function drivenJoints(robot: Robot): DrivenJoint[] {
 }
 /** The resting position: zero, or the nearest allowed value. */
 export const restOf = (j: DrivenJoint) => Math.min(j.limit.upper, Math.max(j.limit.lower, 0));
+/** Every joint that can be driven, where it starts. */
+export const atRest = (robot: Robot): Positions => Object.fromEntries(drivenJoints(robot).map((j) => [j.name, restOf(j)]));
 
 /** People see degrees and metres; URDF uses radians and metres. */
 const perUnit = (j: Joint) => (j.type === "prismatic" ? 1 : 180 / Math.PI);

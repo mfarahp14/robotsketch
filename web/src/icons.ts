@@ -1,7 +1,7 @@
 // Every small picture on the page, drawn with one line: 2 wide on a sheet of 24 by 24, with round ends.
 
 const PATHS = {
-  play: "M7 4.5v15l12-7.5z", pause: "M8.5 5v14M15.5 5v14", undo: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3", redo: "m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
+  play: "M7 4.5v15l12-7.5z", pause: "M6.5 5.5h3v13h-3zM14.5 5.5h3v13h-3z", undo: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3", redo: "m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
   fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5", plus: "M12 5v14M5 12h14", minus: "M5 12h14", close: "m6 6 12 12M18 6 6 18", check: "m5 12.5 4.5 4.5L19 7",
   up: "M12 20V4M5.5 10.5 12 4l6.5 6.5", down: "M12 4v16M5.5 13.5 12 20l6.5-6.5", left: "M20 12H4M10.5 5.5 4 12l6.5 6.5", right: "M4 12h16M13.5 5.5 20 12l-6.5 6.5",
   file: "M13 3H6v18h12V8zM13 3v5h5", folder: "M3 6h6l2 2.5h10V19H3z", copy: "M9 9h11v11H9zM5 15H4V4h11v1", out: "M12 3v12M6.5 9.5 12 15l5.5-5.5M4 20h16", web: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",

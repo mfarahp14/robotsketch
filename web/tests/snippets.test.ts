@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { contextOf, starterPoses } from "../src/project";
 import { parseUrdf } from "../src/robot";
-import { type Step, answer, problems, shownLimits, snippetById } from "../src/snippets";
+import { type Step, answer, problems, shownLimits, snippetById, wrongAnswers } from "../src/snippets";
 
 const open = (id: string) => { const p = PRESETS.find((x) => x.id === id)!, robot = parseUrdf(p.urdf(defaultsOf(p))); return contextOf(robot, starterPoses(robot), new Map(), true); };
 const step = (snippet: string, ctx: ReturnType<typeof open>): Step => ({ id: 1, snippet, values: snippetById(snippet).defaults(ctx) });
@@ -31,6 +31,13 @@ describe("answers", () => {
     const ctx = open("arm"), s = step("scan", ctx);
     answer(s, "down", s.values.along, ctx);
     expect(problems(s, ctx)).toHaveLength(1);
+  });
+  it("say which box is wrong, unless the robot can't do any of it", () => {
+    const ctx = open("arm"), s = step("sweep", ctx);
+    Object.assign(s.values, { end: 999, times: NaN });
+    expect(wrongAnswers(s, ctx).map((p) => p.key)).toEqual(["end", "times"]);
+    const [all, ...rest] = wrongAnswers({ id: 1, snippet: "drive", values: {} }, ctx);
+    expect([all.key, all.says, rest]).toEqual([undefined, snippetById("drive").unfit(ctx), []]);
   });
 });
 

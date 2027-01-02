@@ -1,12 +1,11 @@
 // The second tab: moving the robot by hand, a part or a joint at a time, and saving where it is as poses.
-import { Vector3 } from "three";
 import { $, attempt, h, holdButton, iconButton, notify, picker, stepper, whileUsed } from "../dom";
 import { type IconName, icon } from "../icons";
 import { type Mark, rangeMark } from "../marks";
 import { along, movers } from "../reach";
 import { type DrivenJoint, type Positions, type Vec3, fromShown, placesOf, tidyShown, unitOf } from "../robot";
 import { shownLimits } from "../snippets";
-import { middleOf, spaceOf } from "../stance";
+import { middleOf, sizeOf } from "../stance";
 import { type Stick, sticks } from "../stick";
 import type { App } from "./app";
 
@@ -54,7 +53,7 @@ export function posesTab(app: App) {
       const link = can.reduce((a, b) => (movers(robot, b).length > movers(robot, a).length ? b : a)); // most often the hand
       grip = { link, point: middleOf(robot, measures, link) };
     }
-    const size = spaceOf(robot, measures)?.getSize(new Vector3()).length() || 1, tap = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05].findLast((x) => x <= size / 50) ?? 0.001;
+    const size = sizeOf(robot, measures), tap = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05].findLast((x) => x <= size / 50) ?? 0.001;
     const { link: held, point } = grip;
     const way = ([id, label, to, arrow]: (typeof WAYS)[number]) => {
       let move = along(robot, held, point, to), told = false;
@@ -75,7 +74,7 @@ export function posesTab(app: App) {
   }
 
   function jointSection() {
-    const { robot, measures } = session, size = spaceOf(robot, measures)?.getSize(new Vector3()).length() || 1;
+    const { robot, measures } = session;
     gauges = session.ctx.joints.map(gauge);
     return h("section", {}, h("h3", {}, "Move one joint"), h("div", { className: "dials" }, ...session.ctx.joints.map((j, i) => {
       const range = shownLimits(j), live = (v: number) => { player.hold({ [j.name]: fromShown(j, v) }); app.moved(); };
@@ -87,7 +86,7 @@ export function posesTab(app: App) {
       const row = h("div", { className: "dial measured" }, gauges[i].view, h("span", {}, j.name),
         stepper(`hand-${i}`, `${j.name} in ${j.type === "prismatic" ? "metres" : "degrees"}`, angleNow(j), range, j.type === "prismatic" ? 0.005 : 1, { live, set }),
         h("span", { className: "unit" }, unitOf(j)));
-      pointOut(row, j.child, () => rangeMark(j, size * 0.22, middleOf(robot, measures, j.child)));
+      pointOut(row, j.child, () => rangeMark(robot, measures, j));
       return row;
     })));
   }

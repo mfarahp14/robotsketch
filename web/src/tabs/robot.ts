@@ -4,18 +4,16 @@ import { $, attempt, button, count, h, notify, stepper, whileUsed } from "../dom
 import { readFiles } from "../files";
 import { icon } from "../icons";
 import { KINDS, LIBRARY, type RealRobot, download, offered } from "../library";
-import { sizeMark } from "../marks";
-import realShots from "../library.webp";
+import { rangeChanged, rangeMark, sizeMark } from "../marks";
 import { PRESETS, type Variable } from "../presets";
-import presetShots from "../presets.webp";
 import { standOf, twoLegged } from "../stance";
 import type { App } from "./app";
 
 /** One picture out of a sheet of them, which has ten to a row (library/pictures.mjs). */
-const shot = (sheet: string, i: number, of: number) => h("span", { className: "shot", style: `background-image:url(${sheet});background-size:${Math.min(10, of) * 100}% auto;background-position:${((i % 10) * 100) / (Math.min(10, of) - 1)}% ${(Math.floor(i / 10) * 100) / Math.max(1, Math.ceil(of / 10) - 1)}%` });
-const realShot = (r: RealRobot) => shot(realShots, LIBRARY.indexOf(r), LIBRARY.length);
+const shot = (i: number, of: number) => h("span", { className: "shot", style: `background-size:${Math.min(10, of) * 100}% auto;background-position:${((i % 10) * 100) / (Math.min(10, of) - 1)}% ${(Math.floor(i / 10) * 100) / Math.max(1, Math.ceil(of / 10) - 1)}%` });
+const realShot = (r: RealRobot) => shot(LIBRARY.indexOf(r), LIBRARY.length);
 /** What the button to the library shows of it. */
-const TASTERS = ["fetch", "go2", "ur5", "g1"];
+const TASTERS = ["go2", "ur5", "g1", "fetch"];
 
 export function robotTab(app: App) {
   const { session, player, follow, change, render } = app;
@@ -91,15 +89,16 @@ export function robotTab(app: App) {
     const s = session.doc.source, open = s.kind === "preset" ? PRESETS.find((p) => p.id === s.id) : undefined, tasters = TASTERS.flatMap((id) => real.find((r) => r.id === id) ?? []);
     const browse = () => { browsing = true; app.toTop(); render(); if (matchMedia?.("(pointer: fine)").matches) setTimeout(() => $("find").focus()); /* on a phone that would open the keyboard */ };
     return h("section", {}, h("h2", {}, s.kind === "import" ? "Choose another robot" : "What does your robot look like?"),
+      session.first && s.kind === "preset" && h("p", { className: "soft" }, "Start from one of these, or open a real one. Then pose it, program it and take it to ROS 2."),
       choices.length > 1 && h("div", { className: "stack asked" }, h("h3", {}, "Which robot?"), ...choices.map((c, i) => button(`urdf-${i}`, c, () => openUrdf(c)))),
       h("div", { className: "starters" }, ...PRESETS.map((p, i) => h("button", {
         type: "button", id: `preset-${p.id}`, className: "tile", "aria-pressed": p === open, title: p.blurb,
         onclick: () => { if (p === open) return; app.toTop(); follow(session.openPreset(p.id)); },
-      }, shot(presetShots, i, PRESETS.length), h("b", {}, p.title)))),
+      }, shot(i, PRESETS.length), h("b", {}, p.title)))),
       h("button", { type: "button", id: "browse", className: "tile wall", onclick: browse }, h("span", { className: "strip" }, ...(tasters.length ? tasters : real.slice(0, 4)).map(realShot)),
         h("b", {}, `Browse ${real.length} real robots`, icon("right"))),
       h("div", { className: "pair" }, button("open-files", "Import URDF", () => $("pick-files").click(), {}, "file"), button("open-folder", "Import folder", () => $("pick-folder").click(), {}, "folder")),
-      h("p", { className: "soft hint" }, "A URDF is the file that describes a robot. If yours comes with 3D models, import the whole folder or a zip."));
+      h("p", { className: "soft hint" }, "A URDF file describes a robot. If yours comes with 3D models, import the whole folder or a zip."));
   }
   /** What's open comes first, unless there's a choice to make. */
   const sections = () => (session.doc.source.kind === "import" && choices.length < 2 ? [importedSection(), checkupSection(), chooseSection()] : [chooseSection(), importedSection(), checkupSection(), variablesSection()]);
@@ -122,7 +121,8 @@ export function robotTab(app: App) {
     kinds.value = soughtKind;
     const find = h("input", { id: "find", type: "text", value: sought, placeholder: "Name or maker", "aria-label": "Find a robot", oninput: () => { sought = find.value; sift(); } });
     sift();
-    return h("section", {}, h("div", { className: "row top" }, h("h2", { className: "push" }, "Real robots"), button("browse-back", "Back", () => { browsing = false; fetching = null; app.toTop(); render(); })),
+    return h("section", {}, h("div", { className: "row" }, button("browse-back", "Back to your robot", () => { browsing = false; fetching = null; app.toTop(); render(); }, { className: "back" }, "left")),
+      h("h2", {}, "Real robots"),
       h("p", { className: "soft" }, "Each comes straight from its maker's own files and has been tested here. Larger ones take a moment to download.",
         real.length < LIBRARY.length && ` This copy comes with ${real.length} of ${LIBRARY.length}, as it can't reach the web. Run the app on your computer to get them all.`),
       h("div", { className: "pair sift" }, find, kinds), none, h("ul", { className: "plain gallery" }, ...rows.map((x) => x.row)));
@@ -168,8 +168,11 @@ export function robotTab(app: App) {
 
   function variableView(v: Variable, value: number, set: (x: number) => void) {
     const as = (x: number) => session.tryOut((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = x; });
-    /** Writes this size on the robot. */
-    const mark = (x: number, robot = session.robot) => { if (v.unit === "m") app.viewer?.mark(sizeMark(robot, as(x < v.max ? x + v.step : x - v.step), x, `${x} m`)); };
+    /** Writes this on the robot: a size beside the part that has it, or the range of a joint. */
+    const mark = (x: number, robot = session.robot) => {
+      const other = as(x < v.max ? x + v.step : x - v.step), bends = v.unit === "°" && rangeChanged(robot, other);
+      app.viewer?.mark(v.unit === "m" ? sizeMark(robot, other, x, `${x} m`) : bends ? rangeMark(robot, session.measures, bends) : null);
+    };
     // Only the view changes until the button is let go, so undo takes back the whole change.
     const live = (x: number) => {
       player.stop();

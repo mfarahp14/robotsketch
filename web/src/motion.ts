@@ -1,6 +1,6 @@
 // Turns moves into timed motion. src/ros/motion.py applies the same rules on the robot
 // (limits are errors, moves too fast are slowed down); tests keep them in step.
-import { type DrivenJoint, type Positions, type Robot, drivenJoints, fromShown, restOf } from "./robot";
+import { type DrivenJoint, type Positions, type Robot, atRest, drivenJoints, fromShown } from "./robot";
 import { type Place, START, type Wheels, drive, wheelTurns } from "./wheels";
 
 /** Go to these targets (degrees or metres), or drive this far (metres) or turn this much (degrees, to the left), taking at least this long. */
@@ -26,7 +26,7 @@ export function driveDuration(w: Wheels, distance: number, turn: number, seconds
 /** `steps[i]` holds the moves of program step i. `speed` is a fraction of each joint's own limit. */
 export function timeline(robot: Robot, steps: Move[][], speed: number, wheels: Wheels | null = null): Segment[] {
   const joints = drivenJoints(robot);
-  let from: Positions = Object.fromEntries([...joints.map((j) => [j.name, restOf(j)]), ...[...(wheels?.left ?? []), ...(wheels?.right ?? [])].map((name) => [name, 0])]);
+  let from: Positions = { ...atRest(robot), ...Object.fromEntries([...(wheels?.left ?? []), ...(wheels?.right ?? [])].map((name) => [name, 0])) };
   let start = 0, place = START;
   const out: Segment[] = [];
   steps.forEach((moves, step) => {

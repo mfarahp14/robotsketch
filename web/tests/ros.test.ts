@@ -7,7 +7,7 @@ import { timeline } from "../src/motion";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { contextOf, starterPoses } from "../src/project";
 import { type Robot, drivenJoints, parseUrdf, toShown } from "../src/robot";
-import { packageName, rosWorkspace } from "../src/ros/export";
+import { packageName, programLines, programPy, rosWorkspace } from "../src/ros/export";
 import { looksFixed } from "../src/stance";
 import { type Context, SNIPPETS, type Step, answer, problems, snippetById } from "../src/snippets";
 
@@ -91,6 +91,18 @@ describe("ROS export", () => {
     `<robot name="2 Fast &amp; Ünusual"><link name="a"/><link name="b"/><joint name="it's &quot;odd&quot;" type="revolute">
      <parent link="a"/><child link="b"/><limit lower="0.50001" upper="0.9" velocity="0"/></joint></robot>`)));
 
+  it("shows the same program in the app as the one that's exported", () => {
+    const ctx = contextOf(parseUrdf(PRESETS[0].urdf(defaultsOf(PRESETS[0]))), { home: {} }, new Map(), true);
+    const steps: Step[] = ["wait", "sweep"].map((snippet, i) => ({ id: i, snippet, values: snippetById(snippet).defaults(ctx) }));
+    for (const repeat of [false, true]) {
+      const lines = programLines(steps, repeat);
+      expect(programPy(steps, repeat)).toContain(`\n${lines.join("\n")}\n`);
+      expect(lines.filter((l) => l.trim().startsWith("robot.step("))).toHaveLength(2);
+      expect(lines.includes("    while True:")).toBe(repeat);
+    }
+    expect(programLines([], true)).toEqual(["def program(robot):", "    pass"]);
+    expect(programLines([{ ...steps[0], values: { seconds: NaN } }], false).at(-1)).toContain("seconds=..."); // a box that's been emptied
+  });
   it("makes valid package names", () => {
     expect(["Arm", "my_robot", "2 Fast", "--", "a--B"].map(packageName)).toEqual(["arm_robot", "my_robot", "fast_robot", "my_robot", "a_b_robot"]);
   });

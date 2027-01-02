@@ -4,7 +4,7 @@ import { Vector3 } from "three";
 import { type Segment, sample } from "./motion";
 import { type Robot, type Vec3, forwardKinematics } from "./robot";
 import type { Measures } from "./solids";
-import { middleOf, spaceOf } from "./stance";
+import { middleOf, sizeOf } from "./stance";
 import { baseMatrix } from "./wheels";
 
 export interface Trace {
@@ -45,7 +45,7 @@ export function trace(robot: Robot, measures: Measures, { height, centre }: Stan
     }
     way.push([place.x + centre[0], place.y + centre[1], 0]);
   }
-  const size = spaceOf(robot, measures)?.getSize(new Vector3()).length() || 1;
+  const size = sizeOf(robot, measures);
   const far = (points: Vector3[]) => points.reduce((sum, p, i) => sum + (i ? p.distanceTo(points[i - 1]) : 0), 0);
   const apart = (a: Vector3[], b: Vector3[]) => a.reduce((sum, p, i) => sum + p.distanceTo(b[i]), 0) / a.length;
   const kept: typeof tips = [], lively = tips.map((t) => ({ t, moved: far(t.own) })).sort((a, b) => b.moved - a.moved), drives = segments.some((s) => s.distance);

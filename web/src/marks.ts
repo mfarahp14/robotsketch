@@ -1,7 +1,9 @@
 // What's written on the drawing: the size a variable sets, or how far a joint can go, as a plan shows them.
 // A mark is a line with a tick at each end and words beside it. Where it goes is worked out from the robot; drawing it is the last part.
 import { Vector3 } from "three";
-import { type DrivenJoint, type Robot, type Vec3, placesOf, poseMatrix, tidyShown, unitOf } from "./robot";
+import { type DrivenJoint, type Robot, type Vec3, drivenJoints, placesOf, poseMatrix, tidyShown, unitOf } from "./robot";
+import type { Measures } from "./solids";
+import { middleOf, sizeOf } from "./stance";
 
 /** Points in the frame of a part. */
 interface Line { link: string; points: Vec3[] }
@@ -37,11 +39,11 @@ export function sizeMark(robot: Robot, other: Robot, value: number, words: strin
   return places.length ? { places, words: [words], beside } : null;
 }
 
-/** How far a joint goes: an arc round it with a hand at where it is now, or a line along it if it slides. `reach` is how big to draw it, in metres, and `arm` a point on the part it moves. */
-export function rangeMark(j: DrivenJoint, reach: number, arm: Vec3): Mark {
-  const { lower, upper } = j.limit, axis = new Vector3(...j.axis), home = poseMatrix(j.pose), at = (p: Vector3) => p.applyMatrix4(home).toArray();
+/** How far a joint goes: an arc round it with a hand at where it is now, or a line along it if it slides. */
+export function rangeMark(robot: Robot, measures: Measures, j: DrivenJoint): Mark {
+  const { lower, upper } = j.limit, reach = sizeOf(robot, measures) * 0.22, axis = new Vector3(...j.axis), home = poseMatrix(j.pose), at = (p: Vector3) => p.applyMatrix4(home).toArray();
   const words = [lower, upper].map((v) => `${String(Number(tidyShown(j, v).toFixed(placesOf(j)))).replace("-", "−")}${unitOf(j) === "m" ? " m" : "°"}`) as [string, string];
-  const out = new Vector3(...arm).projectOnPlane(axis);
+  const out = new Vector3(...middleOf(robot, measures, j.child)).projectOnPlane(axis);
   if (j.type === "prismatic") {
     const side = out.toArray();
     return { words, beside: false, places: [{ link: j.parent, points: [lower, upper].map((v) => at(out.clone().addScaledVector(axis, v))) }], hand: { link: j.child, points: [side, side] } };
@@ -50,6 +52,12 @@ export function rangeMark(j: DrivenJoint, reach: number, arm: Vec3): Mark {
   out.setLength(reach);
   const steps = Math.max(2, Math.ceil((upper - lower) / 0.08));
   return { words, beside: false, places: [{ link: j.parent, points: Array.from({ length: steps + 1 }, (_, i) => at(out.clone().applyAxisAngle(axis, lower + ((upper - lower) * i) / steps))) }], hand: { link: j.child, points: [[0, 0, 0], out.toArray()] } };
+}
+
+/** The first joint that goes further, or less far, in `other`, which is the same robot with something about it changed. */
+export function rangeChanged(robot: Robot, other: Robot): DrivenJoint | undefined {
+  const there = new Map(drivenJoints(other).map((j) => [j.name, j.limit]));
+  return drivenJoints(robot).find(({ name, limit }) => { const o = there.get(name); return o && (o.lower !== limit.lower || o.upper !== limit.upper); });
 }
 
 /** A point on the page, and how far into the picture it is. */

@@ -95,7 +95,6 @@ function put(next: Example | null, eye?: Eye): void {
   robots.unpoint();
   app.viewer?.highlight([]);
   document.body.classList.toggle("reading", !!example);
-  document.title = example ? `${example.snippet.title} · Robotsketch` : "Robotsketch";
   stage.follow("same", eye);
   render();
 }
@@ -170,6 +169,7 @@ function draw(): void {
   queued = false;
   const { down, page, open, focus, reveal } = next ?? spot(), elsewhere = !!next, typed = $<HTMLInputElement>("pose-name")?.value ?? "", found = session.problems;
   next = null;
+  document.title = `${example?.snippet.title ?? session.title} · Robotsketch`;
   $("loading").replaceChildren(...robots.progress());
   const sections = example ? lesson.draw(example) : [...{ robot: robots.draw, poses: poses.draw, program: program.draw, export: () => exporting.draw(found) }[tab](), nextButton()];
   drawTabs(found);

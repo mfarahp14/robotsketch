@@ -259,11 +259,11 @@ export class Viewer {
     camera.far = far * 50;
     camera.updateProjectionMatrix();
     const box = this.box(), ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 2;
-    const lines = ease(since / LINES), colours = ease((since - LINES * 0.7) / COLOURS), paper = new THREE.Color(getComputedStyle(this.host).backgroundColor);
-    outlines.progress(lines, colours, paper);
+    const lines = ease(since / LINES), colours = ease((since - LINES * 0.7) / COLOURS);
+    outlines.progress(lines, colours, new THREE.Color(getComputedStyle(this.host).backgroundColor));
     this.ink.visible = colours >= 1;
     const plan = ease((since - LINES * 0.7 - COLOURS) / PLAN);
-    this.trail.fade(plan, paper);
+    this.trail.fade(plan);
     this.picture(camera, box, colours);
     renderer.render(this.ink, camera);
     this.marks.draw((link, point) => {
@@ -272,12 +272,12 @@ export class Viewer {
     });
     if (plan < 1) this.draw();
   }
-  /** Draws the robot, which takes up `box`, on the floor. `dark` is how much of its shadow there is. */
-  private picture(camera: THREE.PerspectiveCamera, box: THREE.Box3, dark: number): void {
+  /** Draws the robot, which takes up `box`, on the floor. `dark` is how much of its shadow there is, and `weight` how thick its lines are. */
+  private picture(camera: THREE.PerspectiveCamera, box: THREE.Box3, dark: number, weight = 1): void {
     const { renderer, scene, squares, outlines } = this, area = this.around(box, camera), size = box.getSize(new THREE.Vector3()).length(), c = box.getCenter(new THREE.Vector3());
     squares.lay(c.x, c.y, Math.max(size * 2, camera.position.distanceTo(c) * 1.1));
     squares.visible = false;
-    outlines.find(renderer, scene, camera, area);
+    outlines.find(renderer, scene, camera, area, weight);
     renderer.setClearColor("#000", 0);
     renderer.clear();
     this.shadows.draw(renderer, scene, camera, size / 42, dark);
@@ -297,28 +297,38 @@ export class Viewer {
     const x = clamp(Math.min(...xs) - 4, w), y = clamp(Math.min(...ys) - 4, h);
     return { x, y, w: clamp(Math.max(...xs) + 4, w) - x, h: clamp(Math.max(...ys) + 4, h) - y };
   }
-  /** A small picture of the robot alone on its paper, for the list on the robot tab. With `drawn`, also the line it has drawn so far. */
-  portrait(width: number, height: number, drawn = false): string {
+  /** The part of a picture that the robot and these points take up, from -1 to 1 both ways. Looks at every point of every shape, so it's slow. */
+  private seen(camera: THREE.Camera, points: THREE.Vector3[]): THREE.Box2 {
+    const all = new THREE.Box2(), at = new THREE.Vector3(), take = (p: THREE.Vector3) => { const { x, y } = p.project(camera); all.expandByPoint(new THREE.Vector2(x, y)); };
+    for (const { geometry: { attributes: { position } }, matrixWorld } of this.meshes()) for (let i = 0; i < position.count; i++) take(at.fromBufferAttribute(position, i).applyMatrix4(matrixWorld));
+    points.forEach(take);
+    return all.isEmpty() ? all.set(new THREE.Vector2(-1, -1), new THREE.Vector2(1, 1)) : all;
+  }
+  /** A small picture of the robot alone on its paper, for the lists on the robot tab, with lines this thick. With `drawn`, also the lines it has drawn so far. */
+  portrait(width: number, height: number, weight: number, drawn = false): string {
     const box = this.box(), c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
     const eye = new THREE.PerspectiveCamera(20, width / height, r, r * 20);
     eye.up.set(0, 0, 1);
     eye.position.copy(c).addScaledVector(FRONT, r * 6);
     eye.lookAt(c);
     eye.updateMatrixWorld(true);
-    // Zoom until the corners of its box just fit.
-    eye.zoom = 0.9 / Math.max(...corners(box).map((c) => { c.project(eye); return Math.max(Math.abs(c.x), Math.abs(c.y)); }));
-    eye.updateProjectionMatrix();
+    // Zoom in until it just fits, with as much room on either side of it, and above as below.
+    const seen = this.seen(eye, drawn ? this.trail.drawn : []), across = seen.getSize(new THREE.Vector2()), middle = seen.getCenter(new THREE.Vector2());
+    eye.zoom = 1.72 / Math.max(across.x, across.y);
+    eye.setViewOffset(width, height, (middle.x * eye.zoom * width) / 2, (-middle.y * eye.zoom * height) / 2, width, height);
     const { renderer, outlines, scene } = this, size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
     outlines.progress(1, 1, new THREE.Color());
     scene.background = new THREE.Color(this.paper);
     this.squared = false;
     renderer.setPixelRatio(1);
     renderer.setSize(width, height);
-    this.picture(eye, box, 1);
+    this.picture(eye, box, 0, weight);
     this.ink.visible = true;
     this.trail.planned.visible = false;
+    this.trail.weight = weight;
     if (drawn) renderer.render(this.ink, eye);
     this.trail.planned.visible = true;
+    this.trail.weight = 1;
     const picture = renderer.domElement.toDataURL("image/png");
     scene.background = null;
     this.squared = true;

@@ -186,3 +186,24 @@ describe("the floor", () => {
     expect(s.low.size).toBe(0);
   });
 });
+
+describe("adding a step", () => {
+  it("brings the poses it goes to, but never changes one that's there", () => {
+    const s = new Session(null), { reach } = s.doc.poses, steps = s.doc.steps.length;
+    s.add("play_sequence", { poses: ["reach", "over there"], seconds: 2, times: 1 }, { reach: { elbow: 1 }, "over there": { elbow: 20 }, unused: { elbow: 30 } });
+    expect(s.doc.poses).toEqual({ "over there": { elbow: 20 }, home: s.doc.poses.home, reach });
+    expect(s.problems.flat()).toEqual([]);
+    expect(new Set(s.doc.steps.map((x) => x.id)).size).toBe(steps + 1);
+    s.undo(); // both at once
+    expect([s.doc.steps.length, Object.keys(s.doc.poses)]).toEqual([steps, ["home", "reach"]]);
+  });
+});
+
+it("calls a robot what people call it", () => {
+  const s = new Session(null);
+  expect(s.title).toBe("Arm");
+  s.openUrdf(bot("my_first_robot"), files(0.1));
+  expect(s.title).toBe("my first robot");
+  s.openUrdf(bot("ur5_robot"), files(0.1), { library: "ur5" });
+  expect(s.title).toBe("UR5");
+});

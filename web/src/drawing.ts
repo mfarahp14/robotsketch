@@ -118,13 +118,18 @@ function fresh(line: Point[], near: number): Point[][] {
   const about = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z): Point => [x, y, z])));
   let far = 0, going = false;
   line.forEach((p, i) => {
-    if (i) far += Math.hypot(...p.map((v, k) => v - line[i - 1][k]));
-    const again = about.some((by) => { const when = been.get(cell(p, by)); return when !== undefined && far - when > near * 4; });
+    const last = line[i - 1] ?? p, step = Math.hypot(...p.map((v, k) => v - last[k]));
+    const again = about.some((by) => { const when = been.get(cell(p, by)); return when !== undefined && far + step - when > near * 4; });
     if (!again) {
-      if (!going) out.push(i ? [line[i - 1]] : []);
+      if (!going) out.push(i ? [last] : []);
       out.at(-1)!.push(p);
-      if (!been.has(cell(p, [0, 0, 0]))) been.set(cell(p, [0, 0, 0]), far);
+      const pieces = Math.max(1, Math.ceil(step / near)); // points can be further apart than `near`, and the ground between them counts too
+      for (let n = 1; n <= pieces; n++) {
+        const key = cell(last.map((v, k) => v + ((p[k] - v) * n) / pieces) as Point, [0, 0, 0]);
+        if (!been.has(key)) been.set(key, far + (step * n) / pieces);
+      }
     }
+    far += step;
     going = !again;
   });
   return out.filter((s) => s.length > 1);
@@ -136,7 +141,7 @@ function swell(line: Point[], times: number[]): number[] {
 }
 /** The line a robot draws: dashes where it will go, and blue ink as it gets there, with the pen's tip at the end. */
 export class Trail extends THREE.Group {
-  private ahead = new LineMaterial({ linewidth: 1.75, transparent: true, depthWrite: false, dashed: true, dashSize: 1, gapSize: 0.75 });
+  private ahead = new LineMaterial({ color: INK, linewidth: 1.25, transparent: true, depthWrite: false, dashed: true, dashSize: 1, gapSize: 0.75 });
   private inked = new LineMaterial({ color: PEN, linewidth: 4, transparent: true }); // so that it's drawn after the dashes, and covers them
   private tip = new THREE.ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false, uniforms: { pen: { value: new THREE.Color(PEN) }, size: { value: 1 } },
@@ -151,6 +156,8 @@ export class Trail extends THREE.Group {
   });
   /** The lines it has yet to draw. */
   readonly planned = new THREE.Group();
+  /** How thick the lines are, as a share of the usual. */
+  set weight(w: number) { this.inked.linewidth = 4 * w; }
   private done: Line2[] = [];
   private limbs: Point[][] = [];
   private tips = new THREE.Points(new THREE.BufferGeometry(), this.tip);
@@ -188,13 +195,14 @@ export class Trail extends THREE.Group {
     this.add(this.planned, ...this.done, this.tips);
     this.upTo(0);
   }
-  /** How clearly the lines it has yet to draw can be seen on this paper, from 0 to 1. They're in a lighter ink rather than see-through, so that they're no darker where they cross. */
-  fade(much: number, paper: THREE.Color): void {
-    this.ahead.opacity = much;
-    this.ahead.color.set(INK).lerp(paper, 0.3);
-  }
+  /** How clearly the lines it has yet to draw can be seen, from 0 to 1. */
+  fade(much: number): void { this.ahead.opacity = much; }
+  private point = 0;
+  /** What the limbs have drawn so far. */
+  get drawn(): THREE.Vector3[] { return this.limbs.flatMap((l) => l.slice(0, this.point + 1).map((p) => new THREE.Vector3(...p))); }
   /** Inks every line up to this point. */
   upTo(point: number): void {
+    this.point = point;
     for (const l of this.done) { l.geometry.instanceCount = point; l.visible = point > 0; }
     this.tips.visible = point > 0 && this.limbs.length > 0;
     if (this.tips.visible) this.tips.geometry.setFromPoints(this.limbs.map((l) => new THREE.Vector3(...l[Math.min(point, l.length - 1)])));
@@ -252,8 +260,8 @@ export class Outlines {
 
   constructor() { this.page.frustumCulled = false; }
 
-  /** Takes in everything in the scene within this part of the picture, to find its edges. Hide what shouldn't get any first. */
-  find(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, area: Area): void {
+  /** Takes in everything in the scene within this part of the picture, to find its edges. Hide what shouldn't get any first. `weight` is how thick to draw them, as a share of the usual. */
+  find(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, area: Area, weight: number): void {
     const all = renderer.getSize(new THREE.Vector2()), from = camera.view?.enabled ? camera.view : { offsetX: 0, offsetY: 0 }, ratio = renderer.getPixelRatio();
     const fine = area.w * area.h * ratio * ratio * 4 < 9e6 ? 2 : 1, k = ratio * fine, w = Math.max(1, Math.ceil(area.w * k)), h = Math.max(1, Math.ceil(area.h * k));
     if (this.target.width < w || this.target.height < h) this.target.setSize(Math.max(this.target.width, Math.ceil(w / 256) * 256), Math.max(this.target.height, Math.ceil(h / 256) * 256));
@@ -272,8 +280,8 @@ export class Outlines {
     scene.background = background;
     const u = this.pen.uniforms;
     u.fine.value = fine;
-    u.bold.value = 1.15 * k;
-    u.thin.value = 0.42 * k;
+    u.bold.value = 1.15 * k * weight;
+    u.thin.value = 0.42 * k * weight;
     u.size.value.set(w, h);
     u.texel.value.set(1 / this.target.width, 1 / this.target.height);
     u.reach.value.set(1 / camera.near, 1 / camera.far);

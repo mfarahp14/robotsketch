@@ -14,7 +14,7 @@ export class Player {
   positions: Positions = {};
   /** Where a robot with wheels has got to. */
   place = START;
-  /** Where it was when the program last went round. */
+  /** How far it has been carried off by going round: what's added to every place in the program. */
   lap: Place = START;
   /** Whether it has been moved by hand, away from where the program had it. */
   strayed = false;

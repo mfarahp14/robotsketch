@@ -22,7 +22,7 @@ The program played in the browser is the program the exported ROS 2 project runs
 
 - Four stages, in order: robot, poses, program, export.
 - Robots come from a few simple presets, a library of real robots, or an imported URDF with its 3D files.
-- Every snippet has a lesson that plays on the open robot and shows the Python behind it, line by line.
+- Every snippet has a lesson that plays on the open robot, or on a borrowed one if that can't do it, and shows the Python behind it, line by line.
 - The export is for ROS 2 Jazzy. `bash start.sh` runs it with pretend motors, and `bash start.sh gazebo` with physics.
 - Words used in the app are defined in `GLOSSARY.md`.
 

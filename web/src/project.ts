@@ -1,6 +1,6 @@
 // A sensible starting program for any robot, so the tool opens with something moving.
 import { type Segment, sample } from "./motion";
-import { type DrivenJoint, type Robot, drivenJoints, forwardKinematics, fromShown, restOf, tidyShown } from "./robot";
+import { type DrivenJoint, type Robot, atRest, drivenJoints, forwardKinematics, fromShown, restOf, tidyShown } from "./robot";
 import { type Context, type Poses, type Step, partWay, snippetById } from "./snippets";
 import type { Measures } from "./solids";
 import { limbsOf, standing, underFloor } from "./stance";
@@ -16,7 +16,7 @@ const onLegs = (robot: Robot, fixed: boolean) => !fixed && robot.joints.length >
 
 /** Lowers the body with every foot staying where it is. Null if the legs can't do that. */
 function crouch(robot: Robot): Record<string, number> | null {
-  const joints = drivenJoints(robot), rest = Object.fromEntries(joints.map((j) => [j.name, restOf(j)])), at = forwardKinematics(robot, rest);
+  const rest = atRest(robot), at = forwardKinematics(robot, rest);
   const place = (link: string) => at.get(link)!.elements.slice(12, 15) as [number, number, number];
   const ends = (link: string): string[] => { const next = robot.joints.filter((j) => j.parent === link); return next.length ? next.flatMap((j) => ends(j.child)) : [link]; };
   const legs = limbsOf(robot).limbs.map((j) => ({ hip: place(j.child)[2], foot: ends(j.child).sort((a, b) => place(a)[2] - place(b)[2])[0] }));
@@ -29,7 +29,7 @@ function crouch(robot: Robot): Record<string, number> | null {
     if (miss > 0.01 * tall) return null;
     q = { ...q, ...positions };
   }
-  return Object.fromEntries(joints.map((j) => [j.name, tidyShown(j, q[j.name])]));
+  return Object.fromEntries(drivenJoints(robot).map((j) => [j.name, tidyShown(j, q[j.name])]));
 }
 
 export function starterPoses(robot: Robot, measures: Measures = new Map(), fixed = true): Poses {

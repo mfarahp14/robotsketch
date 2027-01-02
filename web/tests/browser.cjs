@@ -31,19 +31,24 @@ function folder(name, { size = 0.1, limits = 'lower="-1" upper="1"', effort = 5,
 }
 
 /** The app on a page of its own, and what every check uses. */
-async function opened(browser, hash = "") {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, acceptDownloads: true }), errors = [];
+async function opened(browser, options = {}) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, acceptDownloads: true, ...options }), errors = [];
   page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   // Long enough for what's faded in, and then until the page has had time to draw, however busy the computer is.
   const settle = async () => { await page.waitForTimeout(150); await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); };
-  await page.goto(url + hash);
+  await page.goto(url);
   await page.waitForSelector("#play:enabled");
   return {
     page, errors, settle, count: (s) => page.locator(s).count(),
     /** Whether the page says this, within a few seconds. */
     told: (text) => page.waitForFunction((text) => document.getElementById("notice").textContent.includes(text), text, { timeout: 5000 }).then(() => true, () => false),
+    /** Until the panel has been left alone for a moment: files are read and robots opened by then. */
+    quiet: () => page.evaluate(() => new Promise((done) => {
+      let wait = setTimeout(done, 400);
+      new MutationObserver(() => { clearTimeout(wait); wait = setTimeout(done, 400); }).observe(document.getElementById("panel"), { childList: true, subtree: true, characterData: true });
+    })),
     tab: async (id) => { await page.click(`#tab-${id}`); await settle(); },
     hold: async (id, ms) => { const el = page.locator(id); await el.scrollIntoViewIfNeeded(); await el.hover(); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); await settle(); },
     download: async (id) => {
@@ -186,12 +191,17 @@ async function learning(browser) {
   await page.click("#tab-program"); await settle(); check("a tab closes the lesson and brings the robot back", (await count("#lesson")) === 0 && (await page.textContent("#doing")) === `${steps} steps` && (await address()) === "");
   await page.goto("about:blank"); await page.goto(`${url}#learn-scan`); await page.waitForSelector("#lesson"); check("a link leads straight to a lesson", (await page.textContent("#lesson")) === "Scan an area");
   await page.click("#lesson-back"); await settle(); check("whose Back button leads to the program", (await count("#add-sweep")) === 1);
+  await page.click("#how-go_to_pose"); await settle();
+  const all = [await page.textContent("#lesson")];
+  while ((await page.textContent("#lesson-next")).startsWith("Next") && all.length < 30) { await page.click("#lesson-next"); await settle(); all.push(await page.textContent("#lesson")); }
+  check("one after another, they're all there", all.length === (await count(".lessons a")) && new Set(all).size === all.length, all);
+  await page.click("#lesson-next"); await settle(); check("and the last one leads back to the program", (await count("#lesson")) === 0 && (await count("#add-sweep")) === 1);
   check("no errors in the lessons", !errors.length, errors);
 }
 
 async function importing(browser) {
-  const { page, errors, settle, told, count, tab, download } = await opened(browser);
-  const add = async (path) => { await page.setInputFiles("#pick-folder", path); await page.waitForTimeout(400); };
+  const { page, errors, settle, quiet, told, count, tab, download } = await opened(browser);
+  const add = async (path) => { await page.setInputFiles("#pick-folder", path); await quiet(); };
 
   // real robots, without touching the web: one is answered from here, and the next is refused
   const list = JSON.parse(readFileSync(join(__dirname, "../src/library.json"), "utf8")), [one, two] = list.filter((r) => r.kind === "arm" && r.files.some((f) => /stl$/i.test(f)));
@@ -203,11 +213,11 @@ async function importing(browser) {
   await tab("robot"); await page.click("#browse"); await settle();
   check("every real robot is listed", (await count(".real")) === list.length);
   await page.fill("#find", two.title); check("and can be searched for", (await page.locator(".real:visible").count()) < 10 && await page.isVisible(`#real-${two.id}`));
-  await page.click(`#real-${two.id}`); await page.waitForTimeout(400);
+  await page.click(`#real-${two.id}`);
   check("a failed download says so and keeps the list", (await told("couldn't be downloaded")) && (await count("#find")) === 1);
-  await page.fill("#find", ""); await page.click(`#real-${one.id}`); await page.waitForTimeout(400);
+  await page.fill("#find", ""); await page.click(`#real-${one.id}`); await quiet();
   check("one click opens a real robot, with credit to its maker", (await page.textContent("#panel")).includes(one.licence) && (await page.textContent("#panel h2")) === one.title);
-  await page.reload(); await page.waitForTimeout(600);
+  await page.reload(); await page.waitForSelector("#imported"); await quiet();
   check("its 3D files are fetched again after a reload", !(await page.textContent("#panel")).includes("couldn't be shown"));
   errors.splice(0, errors.length, ...errors.filter((e) => !e.includes("404"))); // the refusal above, which the browser logs by itself
 
@@ -239,10 +249,11 @@ async function onPhone(browser) {
     const fit = await phone.evaluate(() => [document.documentElement.scrollWidth, document.querySelector("#panel h2").getBoundingClientRect().top - document.getElementById("tabs").getBoundingClientRect().bottom]);
     check(`${id} fits a phone and starts at its heading`, fit[0] <= 375 && fit[1] >= 0, fit);
   }
-  for (const name of ["go-to-pose", "play-sequence", "move-joint", "sweep", "pick-and-place", "scan", "drive", "turn", "drive-shape", "wait"]) {
-    await phone.evaluate((to) => { location.hash = `learn-${to}`; }, name); await phone.waitForTimeout(150);
+  await phone.evaluate(() => { location.hash = "learn-wait"; }); await phone.waitForSelector("#lesson");
+  for (const to of await phone.$$eval(".lessons a", (all) => all.map((a) => a.hash))) {
+    await phone.evaluate((to) => { location.hash = to; }, to); await phone.waitForTimeout(150);
     const wide = await phone.evaluate(() => [document.querySelector("#lesson").textContent, document.documentElement.scrollWidth, document.querySelector("#lesson-back").getBoundingClientRect().top - document.getElementById("tabs").getBoundingClientRect().bottom]);
-    check(`the lesson on ${name} fits a phone and starts at its heading`, wide[1] <= 375 && wide[2] >= 0 && wide[2] < 60 && await inSight("#lesson"), wide);
+    check(`the lesson at ${to} fits a phone and starts at its heading`, wide[1] <= 375 && wide[2] >= 0 && wide[2] < 60 && await inSight("#lesson"), wide);
   }
   await phone.click("#tab-poses"); await phone.waitForTimeout(100); await phone.click("#pose-save"); await phone.waitForTimeout(150);
   const note = await phone.evaluate(() => {
@@ -255,18 +266,50 @@ async function onPhone(browser) {
   check("undo and play stay in reach on a phone", await inSight("#undo") && await inSight("#play") && await inSight("#tab-poses"));
   await phone.setViewportSize({ width: 320, height: 568 });
   for (const id of ["robot", "poses", "program", "export"]) { await phone.click(`#tab-${id}`); await phone.waitForTimeout(100); const w = await phone.evaluate(() => document.documentElement.scrollWidth); check(`${id} fits the smallest phone`, w <= 320, w); }
+  await phone.setViewportSize({ width: 740, height: 375 });
+  for (const id of ["robot", "poses", "program", "export"]) {
+    await phone.click(`#tab-${id}`); await phone.waitForTimeout(100);
+    const at = await phone.evaluate(() => { const [side, clear, play] = ["side", "clear", "play"].map((id) => document.getElementById(id).getBoundingClientRect()), { scrollWidth, scrollHeight } = document.documentElement; return { scrollWidth, scrollHeight, panel: side.right, robot: [clear.left, clear.width, clear.height], play: play.left }; });
+    check(`${id} sits beside the robot with the phone on its side`, at.scrollWidth <= 740 && at.scrollHeight <= 375 && at.panel <= at.robot[0] && at.robot[1] > 330 && at.robot[2] > 250 && at.play > at.panel, at);
+  }
 }
 
-/** The same for people who asked their computer for less movement: nothing slides or fades, and everything is there at once. */
-async function calmly(browser) {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, reducedMotion: "reduce" });
-  await page.goto(url); await page.waitForSelector("#play:enabled"); await page.click("#tab-poses"); await page.waitForTimeout(60);
-  const moving = await page.evaluate(() => document.getAnimations().length); check("nothing moves by itself for those who don't want it", moving === 0, moving);
+/** Words on the page that are too faint for what's behind them (WCAG AA). Buttons that can't be pressed may be. */
+function faint() {
+  const c = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+  const light = () => { const [r, g, b] = [...c.getImageData(0, 0, 1, 1).data].map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const paint = (colour, much = 1) => { c.globalAlpha = much; c.fillStyle = colour; c.fillRect(0, 0, 1, 1); };
+  const out = new Set(), all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (all.nextNode()) {
+    const text = all.currentNode.data.trim(), el = all.currentNode.parentElement;
+    if (!text || !el.checkVisibility() || el.closest("script, style, :disabled, [aria-disabled=true], .unseen, option")) continue;
+    const look = getComputedStyle(el), up = [], size = parseFloat(look.fontSize);
+    for (let e = el; e; e = e.parentElement) up.push(getComputedStyle(e));
+    for (const s of up.toReversed()) paint(s.backgroundColor);
+    const behind = light(); paint(look.color, up.reduce((much, s) => much * s.opacity, 1)); const words = light();
+    const ratio = (Math.max(behind, words) + 0.05) / (Math.min(behind, words) + 0.05);
+    if (ratio < (size >= 24 || (size >= 18.6 && look.fontWeight >= 700) ? 3 : 4.5)) out.add(`${text.slice(0, 30)}: ${ratio.toFixed(2)}`);
+  }
+  return [...out];
+}
+/** For people who asked their computer for less movement: nothing slides or fades, and everything is there at once. And for everyone: every word can be read on every paper. */
+async function plainly(browser) {
+  const { page, tab, errors } = await opened(browser, { reducedMotion: "reduce" });
+  await tab("poses"); const moving = await page.evaluate(() => document.getAnimations().length); check("nothing moves by itself for those who don't want it", moving === 0, moving);
+  const papers = readFileSync(join(__dirname, "../src/paper.ts"), "utf8").match(/PAPERS = \{.*?\}/)[0].match(/#\w{6}/g), pages = { ...Object.fromEntries(["robot", "poses", "program", "export"].map((id) => [id, () => tab(id)])), lesson: () => page.evaluate(() => { location.hash = "learn-sweep"; }).then(() => page.click("#watch-it")) };
+  check("there are six papers", papers.length === 6, papers);
+  for (const [name, go] of Object.entries(pages)) {
+    await go(); await page.waitForTimeout(400);
+    const bad = [];
+    for (const paper of papers) bad.push(...(await page.evaluate((to) => document.documentElement.style.setProperty("--paper", to), paper), await page.evaluate(faint)).map((x) => `${paper} ${x}`));
+    check(`every word on the ${name} page can be read on any paper`, !bad.length, bad);
+  }
+  check("no errors while reading", !errors.length, errors);
 }
 
 async function main() {
   const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
-  await Promise.all([posing(browser), programming(browser).then(() => calmly(browser)), learning(browser), importing(browser).then(() => onPhone(browser))]);
+  await Promise.all([posing(browser), programming(browser).then(() => plainly(browser)), learning(browser), importing(browser).then(() => onPhone(browser))]);
   await browser.close();
 }
 main().catch((e) => { console.error(e); failed++; }).finally(() => { rmSync(dir, { recursive: true }); process.exit(failed ? 1 : 0); });

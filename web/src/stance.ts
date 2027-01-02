@@ -1,13 +1,11 @@
 // How a robot stands in the world and what it takes to hold itself up, worked out from its weights.
 import { Box3, type Matrix4, Vector3 } from "three";
-import { type DrivenJoint, type Joint, type Positions, type Robot, drivenJoints, forwardKinematics, restOf } from "./robot";
+import { type DrivenJoint, type Joint, type Positions, type Robot, atRest, drivenJoints, forwardKinematics } from "./robot";
 import { type Measures, boundsOf } from "./solids";
 
 const GRAVITY = 9.81;
 /** Motors need more than holding strength, to speed up as well. */
 const MARGIN = 3, LEAST = 10;
-
-const rest = (robot: Robot): Positions => Object.fromEntries(drivenJoints(robot).map((j) => [j.name, restOf(j)]));
 
 /** What a joint has to push with (N·m or N): `hold` to keep up what hangs from it, `move` to do that and get it going too. */
 export interface Effort { hold: number; move: number }
@@ -39,7 +37,7 @@ export function effortNeeded(robot: Robot): Map<string, Effort> {
     const hold = Math.abs(weight);
     return { hold, move: hold + inertia * Math.min(j.limit.velocity, slides ? BRISK.slide : BRISK.turn) };
   };
-  const tried = [rest(robot), ...spread(robot)].map((q) => ({ q, at: forwardKinematics(robot, q) }));
+  const tried = [atRest(robot), ...spread(robot)].map((q) => ({ q, at: forwardKinematics(robot, q) }));
   return new Map(driven.map((j) => {
     let worst = tried[0].q, most = { hold: 0, move: 0 };
     const weigh = (q: Positions, at = forwardKinematics(robot, q)) => {
@@ -73,7 +71,7 @@ export function limbsOf(robot: Robot): { limbs: Joint[]; base: Set<string> } {
 /** Whether it walks on two legs: exactly two limbs hang below the base. Nothing here keeps such a robot balanced. */
 export function twoLegged(robot: Robot): boolean {
   const { limbs, base } = limbsOf(robot);
-  const at = forwardKinematics(robot, rest(robot)), height = (link: string) => at.get(link)!.elements[14];
+  const at = forwardKinematics(robot, atRest(robot)), height = (link: string) => at.get(link)!.elements[14];
   const reach = (link: string): number[] => [height(link), ...robot.joints.filter((j) => j.parent === link).flatMap((j) => reach(j.child))];
   const bottom = Math.min(...[...base].map(height));
   return limbs.filter((j) => {
@@ -96,11 +94,13 @@ function boxesOf(robot: Robot, measures: Measures): Map<string, Box3 | null> {
   return known!.boxes;
 }
 /** The space the robot takes up in these positions, or at rest. Null if nothing about it can be measured. */
-export function spaceOf(robot: Robot, measures: Measures, q = rest(robot), counts = (_link: string) => true): Box3 | null {
+export function spaceOf(robot: Robot, measures: Measures, q = atRest(robot), counts = (_link: string) => true): Box3 | null {
   const at = forwardKinematics(robot, q), all = new Box3();
   for (const [name, box] of boxesOf(robot, measures)) if (box && counts(name)) all.union(box.clone().applyMatrix4(at.get(name)!));
   return all.isEmpty() ? null : all;
 }
+/** How big a robot is at rest, in metres: across the space it takes up, from corner to corner. */
+export const sizeOf = (robot: Robot, measures: Measures): number => spaceOf(robot, measures)?.getSize(new Vector3()).length() || 1;
 /** The middle of a part, in its own frame. */
 export function middleOf(robot: Robot, measures: Measures, link: string): [number, number, number] {
   return boxesOf(robot, measures).get(link)?.getCenter(new Vector3()).toArray() ?? [0, 0, 0];

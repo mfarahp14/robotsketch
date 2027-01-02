@@ -97,6 +97,8 @@ export class Session implements Outcome {
   missing: string[] = [];
   /** Said once, when the saved robot couldn't be opened exactly as it was left. */
   readonly welcome: string;
+  /** Whether nothing was saved here before. */
+  readonly first: boolean;
 
   measures: Measures = new Map();
   private files = new Map<number, Assets>(); // by import, so undo always finds the right robot's files
@@ -106,6 +108,7 @@ export class Session implements Outcome {
   /** Opens the robot that was saved here last, or the arm. */
   constructor(private store: Store | null) {
     const text = this.read();
+    this.first = !text;
     let note = "";
     if (text) {
       try {
