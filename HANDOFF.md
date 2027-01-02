@@ -1,6 +1,6 @@
-# Handoff, 1 January 2027
+# Handoff, 2 January 2027
 
-Work is on branch `claude/wonderful-babbage-al6k54`, which continues `claude/adoring-bell-55fa66`. There is no pull request. Read `CLAUDE.md` (commands, architecture) and `PRODUCT.md` (who it's for, principles, the computer vision idea) first; this file only adds what they don't say. Delete it once it's out of date.
+Work is on branch `claude/sleepy-keller-arno4l`, which continues `claude/wonderful-babbage-al6k54`. The user deleted their earlier chats, so this file and the commits are all that's left of them. There is no pull request. Read `CLAUDE.md` (commands, architecture) and `PRODUCT.md` (who it's for, principles, the computer vision idea) first; this file only adds what they don't say. Delete it once it's out of date.
 
 ## What the user wants
 
@@ -26,7 +26,7 @@ All 91 library robots and 4 presets were run once with the fix, three at a time.
 |---|---|
 | App tests, type checks, clicking through the built app | Pass with the fix |
 | 91 library robots and 4 presets in Gazebo | All finished; joints followed except Fetch's head, see above. Library robots ran their starter program only; Gazebo's window was never opened |
-| Library report | Out of date: `stance.ts` and the export changed since. Rebuild it on an idle machine and read the diff |
+| Library report | Rebuilt on 2 January with the fix: no differences |
 | Ordinary Ubuntu install, real robot | Never tried |
 
 ## Running Gazebo
@@ -52,7 +52,7 @@ It prints whether each program finished and whether the joints followed. Look at
 
 ## The user's link
 
-https://claude.ai/artifact/UPZz6rrR16nXZeoMyRZASu is private to the user and has the app as of `98451dd`. To update it, publish `web/dist/index.html` as `index.html` to that artifact, keeping its other files: they are the nine robots it carries.
+https://claude.ai/artifact/UPZz6rrR16nXZeoMyRZASu is private to the user and has the app as of `3d83b6a`. To update it, publish `web/dist/index.html` as `index.html` to that artifact, keeping its other files: they are the nine robots it carries.
 
 ## Waiting for the user's answer
 
