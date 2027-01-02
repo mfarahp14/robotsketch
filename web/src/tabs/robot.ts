@@ -1,12 +1,21 @@
 // The first tab: choosing a robot, importing one or opening a real one, its check-up and its variables.
 import type { Assets } from "../assets";
-import { $, attempt, button, count, h, notify, stepper } from "../dom";
+import { $, attempt, button, count, h, notify, stepper, whileUsed } from "../dom";
 import { readFiles } from "../files";
+import { icon } from "../icons";
 import { KINDS, LIBRARY, type RealRobot, download, offered } from "../library";
-import pictures from "../library.webp";
+import { sizeMark } from "../marks";
+import realShots from "../library.webp";
 import { PRESETS, type Variable } from "../presets";
+import presetShots from "../presets.webp";
 import { standOf, twoLegged } from "../stance";
 import type { App } from "./app";
+
+/** One picture out of a sheet of them, which has ten to a row (library/pictures.mjs). */
+const shot = (sheet: string, i: number, of: number) => h("span", { className: "shot", style: `background-image:url(${sheet});background-size:${Math.min(10, of) * 100}% auto;background-position:${((i % 10) * 100) / (Math.min(10, of) - 1)}% ${(Math.floor(i / 10) * 100) / Math.max(1, Math.ceil(of / 10) - 1)}%` });
+const realShot = (r: RealRobot) => shot(realShots, LIBRARY.indexOf(r), LIBRARY.length);
+/** What the button to the library shows of it. */
+const TASTERS = ["fetch", "go2", "ur5", "g1"];
 
 export function robotTab(app: App) {
   const { session, player, follow, change, render } = app;
@@ -49,7 +58,7 @@ export function robotTab(app: App) {
     const mine = fetching = { robot, part: 0 };
     render();
     try {
-      const got = await download(robot, (part) => { mine.part = part; if (fetching === mine && $("fetched")) $("fetched").textContent = arrived(mine); });
+      const got = await download(robot, (part) => { mine.part = part; if (fetching !== mine || !$("fetched")) return; $("fetched").textContent = arrived(mine); $("loading").style.setProperty("--part", String(part)); });
       if (fetching !== mine) return; // another was chosen meanwhile
       fetching = null;
       browsing = false;
@@ -79,18 +88,18 @@ export function robotTab(app: App) {
           h("details", {}, h("summary", {}, "Show list"), h("ul", {}, ...session.missing.map((m) => h("li", {}, m)))))));
   }
   function chooseSection() {
-    const s = session.doc.source;
+    const s = session.doc.source, open = s.kind === "preset" ? PRESETS.find((p) => p.id === s.id) : undefined, tasters = TASTERS.flatMap((id) => real.find((r) => r.id === id) ?? []);
+    const browse = () => { browsing = true; app.toTop(); render(); if (matchMedia?.("(pointer: fine)").matches) setTimeout(() => $("find").focus()); /* on a phone that would open the keyboard */ };
     return h("section", {}, h("h2", {}, s.kind === "import" ? "Choose another robot" : "What does your robot look like?"),
-      h("div", { className: "stack gap" },
-        choices.length > 1 && h("div", { className: "stack" }, h("b", {}, "Which robot?"), ...choices.map((c, i) => button(`urdf-${i}`, c, () => openUrdf(c)))),
-        h("div", { className: "pair stretch" }, ...PRESETS.map((p) => h("button", {
-          type: "button", id: `preset-${p.id}`, className: "choice", "aria-pressed": s.kind === "preset" && s.id === p.id,
-          onclick: () => { if (s.kind === "preset" && s.id === p.id) return; app.toTop(); follow(session.openPreset(p.id)); },
-        }, h("b", {}, p.title), h("span", {}, p.blurb)))),
-        button("browse", `Browse ${real.length} real robots`, () => { browsing = true; app.toTop(); render(); if (matchMedia?.("(pointer: fine)").matches) setTimeout(() => $("find").focus()); /* on a phone that would open the keyboard */ }),
-        h("div", { className: "row" },
-          button("open-files", "Import URDF", () => $("pick-files").click()), button("open-folder", "Import folder", () => $("pick-folder").click())),
-        h("p", { className: "soft" }, "If the robot uses 3D model files, import its whole folder or a zip.")));
+      choices.length > 1 && h("div", { className: "stack asked" }, h("h3", {}, "Which robot?"), ...choices.map((c, i) => button(`urdf-${i}`, c, () => openUrdf(c)))),
+      h("div", { className: "starters" }, ...PRESETS.map((p, i) => h("button", {
+        type: "button", id: `preset-${p.id}`, className: "tile", "aria-pressed": p === open, title: p.blurb,
+        onclick: () => { if (p === open) return; app.toTop(); follow(session.openPreset(p.id)); },
+      }, shot(presetShots, i, PRESETS.length), h("b", {}, p.title)))),
+      h("button", { type: "button", id: "browse", className: "tile wall", onclick: browse }, h("span", { className: "strip" }, ...(tasters.length ? tasters : real.slice(0, 4)).map(realShot)),
+        h("b", {}, `Browse ${real.length} real robots`, icon("right"))),
+      h("div", { className: "pair" }, button("open-files", "Import URDF", () => $("pick-files").click(), {}, "file"), button("open-folder", "Import folder", () => $("pick-folder").click(), {}, "folder")),
+      h("p", { className: "soft hint" }, "A URDF is the file that describes a robot. If yours comes with 3D models, import the whole folder or a zip."));
   }
   /** What's open comes first, unless there's a choice to make. */
   const sections = () => (session.doc.source.kind === "import" && choices.length < 2 ? [importedSection(), checkupSection(), chooseSection()] : [chooseSection(), importedSection(), checkupSection(), variablesSection()]);
@@ -98,10 +107,8 @@ export function robotTab(app: App) {
   let sought = "", soughtKind = "";
   function librarySection() {
     const rows = real.map((r) => {
-      const i = LIBRARY.indexOf(r);
-      const row = h("li", {}, h("button", { type: "button", id: `real-${r.id}`, className: "choice real", onclick: () => attempt(() => openReal(r)) },
-        h("span", { className: "picture", style: `background-image:url(${pictures});background-size:720px;background-position:${-(i % 10) * 72}px ${-Math.floor(i / 10) * 54}px` }),
-        h("b", {}, r.title), h("span", {}, `${r.maker ? `${r.maker}, ` : ""}${count(r.joints, "joint")}, ${(r.bytes / 1e6).toFixed(r.bytes < 1e6 ? 1 : 0)} MB`)));
+      const row = h("li", {}, h("button", { type: "button", id: `real-${r.id}`, className: "tile real", onclick: () => attempt(() => openReal(r)) },
+        realShot(r), h("b", {}, r.title), h("span", {}, r.maker ?? ""), h("span", {}, `${count(r.joints, "joint")}, ${(r.bytes / 1e6).toFixed(r.bytes < 1e6 ? 1 : 0)} MB`)));
       return { r, row, text: `${r.title} ${r.maker ?? ""} ${r.id} ${KINDS[r.kind]}`.toLowerCase() };
     });
     const none = h("p", { className: "empty" }, "No robot matches. Try a maker, such as Unitree, or a kind, such as arm.");
@@ -115,10 +122,10 @@ export function robotTab(app: App) {
     kinds.value = soughtKind;
     const find = h("input", { id: "find", type: "text", value: sought, placeholder: "Name or maker", "aria-label": "Find a robot", oninput: () => { sought = find.value; sift(); } });
     sift();
-    return h("section", {}, h("div", { className: "row" }, h("h2", { className: "push" }, "Real robots"), button("browse-back", "Back", () => { browsing = false; fetching = null; app.toTop(); render(); })),
+    return h("section", {}, h("div", { className: "row top" }, h("h2", { className: "push" }, "Real robots"), button("browse-back", "Back", () => { browsing = false; fetching = null; app.toTop(); render(); })),
       h("p", { className: "soft" }, "Each comes straight from its maker's own files and has been tested here. Larger ones take a moment to download.",
         real.length < LIBRARY.length && ` This copy comes with ${real.length} of ${LIBRARY.length}, as it can't reach the web. Run the app on your computer to get them all.`),
-      h("div", { className: "stack" }, h("div", { className: "pair" }, find, kinds), none, h("ul", { className: "plain stack" }, ...rows.map((x) => x.row))));
+      h("div", { className: "pair sift" }, find, kinds), none, h("ul", { className: "plain gallery" }, ...rows.map((x) => x.row)));
   }
 
   function checkupSection() {
@@ -131,8 +138,8 @@ export function robotTab(app: App) {
         : "No problems found in the weights, sizes, collision shapes or joints. Only you can tell if the numbers match the real robot."),
       h("div", { className: "stack" },
         easy.length > 1 && button("fix-all", "Fix everything it can", () => follow(session.fix()), { className: "main" }),
-        ...findings.map((f) => h("div", { className: "step", id: `finding-${f.id}` },
-          h("h3", {}, f.title), h("p", { className: f.level === "breaks" ? "bad" : "soft" }, f.level === "breaks" ? "Breaks simulation" : "Worth a look"),
+        ...findings.map((f) => h("div", { className: `finding ${f.level}`, id: `finding-${f.id}` },
+          h("h3", {}, f.title), h("p", { className: f.level === "breaks" ? "bad" : "soft" }, icon(f.level === "breaks" ? "warn" : "eye"), f.level === "breaks" ? "Breaks simulation" : "Worth a look"),
           h("p", {}, f.why, f.waiting && ` ${f.waiting}`),
           f.names.length > 4 ? h("details", {}, h("summary", {}, `Show all ${f.names.length}`), h("p", { className: "names" }, f.names.join(", "))) : h("p", { className: "names" }, f.names.join(", ")),
           h("div", { className: "row" },
@@ -155,19 +162,26 @@ export function robotTab(app: App) {
       change((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = value; });
     };
     return h("section", {}, h("h2", {}, "What are your variables?"), h("p", { className: "soft" }, "Hold − or + to reshape the robot, or type a number."),
-      h("div", { className: "stack" }, ...preset.variables.map((v) =>
+      h("div", { className: "dials" }, ...preset.variables.map((v) =>
         variableView(v, s.vars[v.key], (x) => set(v, x)))));
   }
 
   function variableView(v: Variable, value: number, set: (x: number) => void) {
+    const as = (x: number) => session.tryOut((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = x; });
+    /** Writes this size on the robot. */
+    const mark = (x: number, robot = session.robot) => { if (v.unit === "m") app.viewer?.mark(sizeMark(robot, as(x < v.max ? x + v.step : x - v.step), x, `${x} m`)); };
     // Only the view changes until the button is let go, so undo takes back the whole change.
     const live = (x: number) => {
       player.stop();
-      const robot = session.tryOut((d) => { if (d.source.kind === "preset") d.source.vars[v.key] = x; });
+      const robot = as(x);
       app.viewer?.show(robot, session.assets, standOf(session, robot));
+      app.viewer?.plan({ times: [], limbs: [], way: null }); // what it will draw changes with it
+      mark(x, robot);
       app.moved();
     };
-    return h("div", { className: "dial" }, h("span", {}, v.label), stepper(`var-${v.key}`, `${v.label} in ${v.unit}`, value, v, v.step, { live, set }), h("span", { className: "unit" }, v.unit));
+    const row = h("div", { className: "dial" }, h("span", {}, v.label), stepper(`var-${v.key}`, `${v.label} in ${v.unit}`, value, v, v.step, { live, set }), h("span", { className: "unit" }, v.unit));
+    whileUsed(row, () => mark(value), () => app.viewer?.mark(null));
+    return row;
   }
 
   offered().then((some) => { if (some.length !== real.length) { real = some; render(); } });

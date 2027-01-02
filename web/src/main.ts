@@ -1,18 +1,19 @@
 import "./style.css";
 import { $, attempt, button, count, h, notify } from "./dom";
 import { dropped, picked } from "./files";
+import { icon } from "./icons";
 import { Example, addressOf, lessonAt } from "./lesson";
 import { Player } from "./player";
 import { Session, type Store } from "./session";
 import { snippetById } from "./snippets";
-import { standOf } from "./stance";
+import { type Act, Stage } from "./stage";
 import type { App } from "./tabs/app";
-import { exportSection } from "./tabs/export";
+import { exportTab } from "./tabs/export";
 import { lessonPage } from "./tabs/lesson";
 import { posesTab } from "./tabs/poses";
 import { programTab } from "./tabs/program";
 import { robotTab } from "./tabs/robot";
-import { Viewer } from "./viewer";
+import type { Eye, Viewer } from "./viewer";
 
 // Puts the page together: one tab at a time beside the robot, which plays. The session owns what's open, the player
 // owns playing it, and each tab draws its own panel. A lesson takes the place of both until it's closed.
@@ -23,80 +24,114 @@ const session = new Session(browserStore()), player = new Player(session);
 /** The stages of making a robot, in order. One shows at a time. */
 const TABS = [["robot", "Robot"], ["poses", "Poses"], ["program", "Program"], ["export", "Export"]] as const;
 let tab: (typeof TABS)[number][0] = "robot";
-let lastFrame = 0, ticking = 0;
 /** The example of the lesson being read. While there is one, it's on the stage instead of the person's own work. */
 let example: Example | null = null;
-const onStage = () => example ?? { session, player, steps: session.doc.steps };
-let standing: Session | null = null; // whose robot the 3D view has
-let opener = ""; // what the lesson was opened with, to go back to
+
+function own(): Act {
+  const { steps } = session.doc, { step } = player;
+  return { session, player, program: session, steps: steps.length, doing: step === null ? count(steps.length, "step") : `${step + 1}. ${snippetById(steps[step].snippet).title}` };
+}
+/** An example says every move as it makes it. */
+const shown = (e: Example): Act => ({ session: e.session, player: e.player, program: e, steps: e.steps.length, doing: e.now === null ? `Example: ${e.snippet.title}` : e.moves[e.now].says });
+const stage = new Stage(() => (example ? shown(example) : own()), () => app.moved());
 
 const app: App = {
-  session, player, viewer: null, render,
+  session, player, viewer: stage.viewer, render,
   follow(change) {
     if (!change) return;
-    const fresh = change.robot === "new";
-    player.follow(fresh);
+    player.follow(change.robot === "new");
     if (change.robot !== "same") {
-      standing = null;
       robots.unpoint();
-      if (example) example = new Example(example.snippet, session); // it may play on the robot that changed
+      example = example && example.follow(); // it may play on the robot that changed
     }
-    stage();
-    if (fresh || change.resized) app.viewer?.fit(fresh);
+    stage.follow(example ? "edited" : change.robot);
+    if (change.resized && change.robot !== "new" && !example) app.viewer?.fit();
     if (change.note) notify(change.note);
     render();
   },
   change: (edit) => app.follow(session.change(edit)),
+  add(snippet, values, poses) { app.follow(session.add(snippet, values, poses)); },
   moved() {
-    const { player } = onStage();
-    app.viewer?.pose(player.positions, player.place);
-    if (!example) poses.moved();
-    transport();
+    stage.pose();
+    if (example) return lesson.mark(example);
+    poses.moved();
+    for (const t of [program, exporting]) t.mark(player.playing ? player.step : null);
   },
-  play() {
-    onStage().player.seek(0);
-    play();
-  },
-  read(id) {
-    if (id === (example?.snippet.id ?? null)) return;
-    if (id && !example) opener = document.activeElement?.id || `how-${id}`;
-    example = id ? new Example(snippetById(id), session) : null;
-    player.stop();
-    tab = "program";
-    if (!stage()) app.viewer?.fit(true);
-    address(id ? addressOf(id) : "");
-    focusNext = id ? "lesson" : opener;
-    if (id) app.toTop();
+  replan() {
+    stage.follow();
+    lesson.mark(example!);
     render();
   },
-  toTop() { top = true; },
+  play() {
+    (example?.player ?? player).seek(0);
+    stage.play();
+  },
+  read(id) {
+    if (example?.snippet.id === id) return;
+    if (!example) before = { spot: tab === "program" ? spot() : null, eye: app.viewer?.eye };
+    tab = "program";
+    put(new Example(snippetById(id), session));
+    next = top("lesson");
+    address(addressOf(id));
+  },
+  close() {
+    if (!example) return;
+    const { spot, eye } = before!, { id } = example.snippet;
+    put(null, eye);
+    next = spot ?? { ...top(`how-${id}`), reveal: true };
+    address("");
+  },
+  toTop() { if (!example && tab === "robot") next = top(spot().focus); },
 };
-/** Brings the 3D view in line with what's on the stage. Returns whether that's still the same robot. */
-function stage(): boolean {
-  const { session, player } = onStage(), same = standing === session;
-  if (!same) app.viewer?.show(session.robot, session.assets, standOf(session));
-  standing = session;
-  app.viewer?.pose(player.positions, player.place);
-  app.viewer?.plan(player.path);
-  return same;
+
+// ---------- lessons ----------
+
+/** Where the person was when they opened a lesson, to go back to. */
+let before: { spot: Spot | null; eye: Eye | undefined } | null = null;
+/** Puts a lesson's example on the stage, or with null the person's own work again, seen as it was. */
+function put(next: Example | null, eye?: Eye): void {
+  player.stop();
+  example = next;
+  robots.unpoint();
+  app.viewer?.highlight([]);
+  document.body.classList.toggle("reading", !!example);
+  document.title = example ? `${example.snippet.title} · Robotsketch` : "Robotsketch";
+  stage.follow("same", eye);
+  render();
 }
-/** Keeps the open lesson in the page's address, so that links and the browser's Back button work. Some embedded pages don't allow it. */
+/** Keeps the open lesson in the page's address, for links and for the browser's Back button. Closing it goes back to before the
+ *  first one, so that Back doesn't open it again. Some embedded pages don't allow any of this. */
 function address(hash: string): void {
+  const read = history.state?.lessons ?? 0; // how many were opened since, one after another
   if (location.hash === hash) return;
-  try { if (hash) location.hash = hash; else history.pushState(null, "", location.pathname + location.search); } catch { /* the lesson opens all the same */ }
+  try {
+    if (hash) history.pushState({ lessons: read + 1 }, "", hash);
+    else if (read) history.go(-read);
+    else history.replaceState(null, "", location.pathname + location.search);
+  } catch { /* the lesson opens all the same */ }
 }
+const byAddress = () => { const id = lessonAt(location.hash); if (id) app.read(id); else app.close(); };
+
+// ---------- the panel ----------
+
+/** Where someone is in the panel: how far down, which lists are open, and the control that has the focus. On a phone the page itself scrolls. */
+interface Spot { down: number; page: number | null; open: (string | null)[]; focus: string; /** Scrolls to that control if it's out of sight. */ reveal?: boolean }
+const spot = (): Spot => ({ down: $("panel").scrollTop, page: scrollY, open: [...document.querySelectorAll("#panel details[open] > summary")].map((s) => s.textContent), focus: document.activeElement?.id ?? "" });
+const top = (focus: string): Spot => ({ down: 0, page: null, open: [], focus });
+/** Where the next drawing puts them, if they're not to stay where they are. */
+let next: Spot | null = null;
+
 // Redrawing replaces the panel's elements. Wait until a click in progress has landed, or
 // leaving a number box by pressing a button would remove that button before it's released.
-let pointerDown = false, queued = false, top = false, focusNext = "";
-const robots = robotTab(app), poses = posesTab(app), program = programTab(app), lesson = lessonPage(app, program.add);
+let pointerDown = false, queued = false;
+const robots = robotTab(app), poses = posesTab(app), program = programTab(app), exporting = exportTab(app), lesson = lessonPage(app);
 
-function open(next: typeof tab): void {
-  app.read(null);
-  focusNext = "";
-  tab = next;
+function open(to: typeof tab): void {
+  app.close();
+  tab = to;
   app.viewer?.highlight([]);
   robots.unpoint();
-  app.toTop();
+  next = top(spot().focus);
   render();
 }
 function drawTabs(found: string[][]): void {
@@ -112,16 +147,15 @@ function drawTabs(found: string[][]): void {
       if (to === undefined || !TABS[to]) return;
       e.preventDefault();
       open(TABS[to][0]);
-      $(`tab-${id}`).focus();
-      setTimeout(() => $(`tab-${TABS[to][0]}`).focus());
+      $(`tab-${TABS[to][0]}`).focus();
     },
   }, name, wrong[id] > 0 && h("span", { className: "count", title: "Needs attention" }, String(wrong[id]), h("span", { className: "unseen" }, " to fix")))));
   $("panel").setAttribute("aria-labelledby", `tab-${tab}`);
 }
 function nextButton() {
-  if (example || (robots.browsing && tab === "robot")) return null;
-  const next = TABS[TABS.findIndex(([id]) => id === tab) + 1];
-  return next ? h("section", { className: "next" }, button("next", `Next: ${next[1]}`, () => open(next[0]))) : null;
+  if (robots.browsing && tab === "robot") return null;
+  const to = TABS[TABS.findIndex(([id]) => id === tab) + 1];
+  return to ? h("section", { className: "next" }, button("next", `Next: ${to[1]}`, () => open(to[0]))) : null;
 }
 
 addEventListener("pointerdown", () => { pointerDown = true; }, true);
@@ -134,66 +168,25 @@ function render(): void {
 function draw(): void {
   if (!queued || pointerDown) return;
   queued = false;
-  const focus = document.activeElement?.id, moving = focusNext;
-  focusNext = "";
-  const typed = $<HTMLInputElement>("pose-name")?.value ?? "";
-  const open = new Set([...document.querySelectorAll("#panel details[open] summary")].map((s) => s.textContent));
-  const found = session.problems;
+  const { down, page, open, focus, reveal } = next ?? spot(), elsewhere = !!next, typed = $<HTMLInputElement>("pose-name")?.value ?? "", found = session.problems;
+  next = null;
   $("loading").replaceChildren(...robots.progress());
-  const sections = example ? lesson.draw(example) : [...{ robot: robots.draw, poses: poses.draw, program: () => program.draw(found), export: () => [exportSection(app, found)] }[tab](), nextButton()];
+  const sections = example ? lesson.draw(example) : [...{ robot: robots.draw, poses: poses.draw, program: program.draw, export: () => exporting.draw(found) }[tab](), nextButton()];
   drawTabs(found);
-  const scrolled = $("panel").scrollTop;
   $("panel").replaceChildren(...sections.filter((s) => s !== null));
-  $("panel").scrollTop = top ? 0 : scrolled;
-  // On a phone the page itself scrolls, under the 3D view and the tabs.
-  if (top) scrollBy(0, Math.min(0, $("panel").getBoundingClientRect().top - $("tabs").getBoundingClientRect().bottom));
-  for (const s of document.querySelectorAll("#panel summary")) if (open.has(s.textContent)) (s.parentElement as HTMLDetailsElement).open = true;
+  $("panel").classList.toggle("fresh", elsewhere);
+  for (const s of document.querySelectorAll("#panel summary")) if (open.includes(s.textContent)) (s.parentElement as HTMLDetailsElement).open = true;
+  $("panel").scrollTop = down;
+  if (page !== null) scrollTo(0, page);
+  else scrollBy(0, Math.min(0, $("panel").getBoundingClientRect().top - $("tabs").getBoundingClientRect().bottom)); // to the panel's top, under the 3D view and the tabs
   if ($("pose-name")) $<HTMLInputElement>("pose-name").value = typed;
-  if (focus) $(focus)?.focus({ preventScroll: true });
-  if (moving) {
-    $(moving)?.focus({ preventScroll: top });
-    if (document.activeElement?.id !== moving) $(`tab-${tab}`).focus();
-  }
-  top = false;
-  program.drawn();
+  if (focus) $(focus)?.focus({ preventScroll: !reveal });
+  if (elsewhere && focus && document.activeElement?.id !== focus) $(`tab-${tab}`).focus({ preventScroll: true });
+  if (!example && tab === "program") program.drawn();
   // They'd change the person's own work, which isn't in sight during a lesson.
   $<HTMLButtonElement>("undo").disabled = !!example || !session.canUndo;
   $<HTMLButtonElement>("redo").disabled = !!example || !session.canRedo;
-  transport();
-}
-
-// ---------- playing ----------
-
-function transport(): void {
-  const { player: { now, total, playing, step }, steps } = onStage(), title = step !== null && snippetById(steps[step].snippet).title;
-  $<HTMLButtonElement>("play").textContent = playing ? "Pause" : "Play";
-  $<HTMLButtonElement>("play").disabled = !total;
-  const time = $<HTMLInputElement>("time");
-  time.max = String(total || 1);
-  time.value = String(now);
-  time.disabled = !total;
-  $("clock").textContent = `${now.toFixed(1)} / ${total.toFixed(1)} s`;
-  $("doing").textContent = example ? `Example: ${title || example.snippet.title}` : title ? `${step! + 1}. ${title}` : count(steps.length, "step");
-  if (example) lesson.mark(example); else program.mark(playing ? step : null);
-}
-function play(): void {
-  const { player } = onStage();
-  player.play();
-  app.viewer?.plan(player.path);
-  lastFrame = performance.now();
-  cancelAnimationFrame(ticking); // it may be playing already
-  ticking = requestAnimationFrame(frame);
-  transport();
-}
-function frame(ms: number): void {
-  const { player } = onStage();
-  if (!player.playing) return;
-  const before = player.now;
-  player.advance(Math.min(0.1, Math.max(0, ms - lastFrame) / 1000));
-  lastFrame = ms;
-  if (player.now < before) app.viewer?.plan(player.path); // went round again, from somewhere else
   app.moved();
-  ticking = requestAnimationFrame(frame);
 }
 
 /** Opens files that were picked or dropped. What comes of it shows on the robot's tab. */
@@ -202,18 +195,8 @@ function openFiles(files: Parameters<typeof robots.openFiles>[0]) { if (files.le
 // ---------- start ----------
 
 $("whole").onclick = () => app.viewer?.fit();
-$("play").onclick = () => {
-  const { player } = onStage();
-  if (!player.playing) return play();
-  player.stop();
-  transport();
-};
-$("time").oninput = (e) => {
-  const { player } = onStage();
-  player.seek(Number((e.target as HTMLInputElement).value));
-  app.viewer?.plan(player.path);
-  app.moved();
-};
+for (const id of ["undo", "redo", "whole"] as const) $(id).prepend(icon(id === "whole" ? "fit" : id));
+if (/Mac|iPhone|iPad/.test(navigator.platform)) { $("undo").title = "Undo (⌘Z)"; $("redo").title = "Redo (⇧⌘Z)"; }
 $("undo").onclick = () => attempt(() => app.follow(session.undo()));
 $("redo").onclick = () => attempt(() => app.follow(session.redo()));
 addEventListener("keydown", (e) => {
@@ -237,13 +220,15 @@ addEventListener("drop", (e) => {
   if (e.dataTransfer) { const files = dropped(e.dataTransfer); attempt(async () => openFiles(await files)); }
 });
 
-try { app.viewer = new Viewer($("view")); } catch {
-  $("whole").hidden = true;
-  $("view").append(h("p", {}, "This browser can't show 3D graphics (WebGL). You can still build a program and export it."));
+if (app.viewer) {
+  const posing = () => tab === "poses" && !example;
+  app.viewer.tapped = (link, point) => { if (posing()) poses.tapped(link, point); };
+  app.viewer.hovered = (link) => posing() && poses.hovered(link);
 }
-if (app.viewer) app.viewer.tapped = (link, point) => { if (tab === "poses") poses.tapped(link, point); };
-if (import.meta.env.DEV) Object.assign(window, { portrait: (w: number, h: number) => app.viewer?.portrait(w, h) }); // for library/pictures.mjs
+if (import.meta.env.DEV) Object.assign(window, { portrait: (...of: Parameters<Viewer["portrait"]>) => app.viewer?.portrait(...of) }); // for library/pictures.mjs
 app.follow({ robot: "new", resized: false, note: session.welcome });
-addEventListener("hashchange", () => app.read(lessonAt(location.hash)));
-app.read(lessonAt(location.hash));
+history.scrollRestoration = "manual"; // a phone's own idea of where the page was would undo ours
+// A link to a lesson goes by way of the page itself, so that Back leads there.
+if (lessonAt(location.hash) && !history.state?.lessons) { const { hash } = location; address(""); app.read(lessonAt(hash)!); } else byAddress();
+addEventListener("hashchange", byAddress);
 robots.resume();

@@ -125,6 +125,16 @@ describe("ROS export", () => {
     expect(bolted("q_robot/motors.py")).toContain('START_HEIGHT = "0"');
   });
 
+  it("gives driven wheels a ball to roll on, and leaves the rest as it was", () => {
+    const robot = parseUrdf(PRESETS.find((p) => p.id === "rover")!.urdf(defaultsOf(PRESETS.find((p) => p.id === "rover")!)).replace(/(<link name="left_wheel">)/, `$1<collision><origin xyz="0 0.02 0"/><geometry><box size="0.01 0.01 0.01"/></geometry></collision>`));
+    const files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed: false, poses: {}, steps: [], repeat: false, speed: 1 });
+    const shapes = (name: string) => parseUrdf(files.get("rover_robot_ws/src/rover_robot/urdf/robot.urdf") as string).links.find((l) => l.name === name)!;
+    expect(shapes("right_wheel").collisions).toEqual([{ pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, geometry: { kind: "sphere", radius: 0.05 }, color: null }]);
+    expect(shapes("left_wheel").collisions).toHaveLength(1); // the whole wheel, whatever it was made of
+    expect(shapes("right_wheel").shapes.map((s) => s.geometry.kind)).toEqual(["cylinder", "box"]); // it still looks like a wheel
+    expect(shapes("base_link").collisions.map((s) => s.geometry.kind)).toEqual(["box"]);
+  });
+
   it("replaces an older Gazebo motor plugin", () => expect(exported(quad, false)("urdf/robot.urdf")).not.toContain("gazebo_ros2_control"));
 
   it("keeps joints off their limits in Gazebo, and tells them how fast to go", () => {

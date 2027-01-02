@@ -3,10 +3,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { it } from "vitest";
 import { LIBRARY } from "../../src/library";
+import { sample } from "../../src/motion";
 import { PRESETS } from "../../src/presets";
 import { rosWorkspace } from "../../src/ros/export";
 import { Session } from "../../src/session";
 import { SNIPPETS } from "../../src/snippets";
+import { baseMatrix } from "../../src/wheels";
 
 const out = process.env.GAZEBO_OUT, only = process.env.ROBOTS?.split(",");
 const wanted = (id: string) => !only || only.includes(id);
@@ -15,6 +17,9 @@ function write(id: string, s: Session) {
     const at = join(out!, id, path);
     mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, data);
   }
+  if (!s.wheels) return;
+  const { place } = sample(s.segments, Infinity)!, m = baseMatrix(place, s.wheels.centre).elements; // where it should end up: x, y and which way it faces
+  writeFileSync(join(out!, id, "place.txt"), `${m[12]} ${m[13]} ${place.facing}\n`);
 }
 
 it.skipIf(!out)("writes the projects", () => {

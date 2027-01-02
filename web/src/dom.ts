@@ -1,4 +1,5 @@
 // The building blocks of the panel: elements, buttons, number boxes and the message line.
+import { type IconName, icon } from "./icons";
 
 export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -26,16 +27,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<s
 }
 /** Plain text in which words between `backticks` are code. */
 export const worded = (text: string): Child[] => text.split("`").map((part, i) => (i % 2 ? h("code", {}, part) : part));
-export const button = (id: string, text: string, onclick: () => unknown, props: Record<string, unknown> = {}) =>
-  h("button", { type: "button", id, onclick: () => attempt(onclick), ...props }, text);
-
-const ICONS = { up: "M8 13V3M3.5 7.5 8 3l4.5 4.5", down: "M8 3v10M3.5 8.5 8 13l4.5-4.5", close: "m4 4 8 8M12 4l-8 8", plus: "M8 3v10M3 8h10", minus: "M3 8h10" };
-export function icon(name: keyof typeof ICONS): Node {
-  const t = document.createElement("template");
-  t.innerHTML = `<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
-  return t.content.firstElementChild!;
+/** Calls `on` while a control has the pointer or the focus, and `off` when it loses it. */
+export function whileUsed(control: HTMLElement, on: () => void, off: () => void): void {
+  for (const type of ["pointerenter", "focusin"]) control.addEventListener(type, on);
+  for (const type of ["pointerleave", "focusout"]) control.addEventListener(type, off);
 }
-export const iconButton = (id: string, name: keyof typeof ICONS, label: string, onclick: () => unknown, props: Record<string, unknown> = {}) => {
+/** A button with words on it, after an icon if it's given one. */
+export const button = (id: string, text: string, onclick: () => unknown, props: Record<string, unknown> = {}, picture?: IconName) =>
+  h("button", { type: "button", id, onclick: () => attempt(onclick), ...props }, picture && icon(picture), text);
+
+export const iconButton = (id: string, name: IconName, label: string, onclick: () => unknown, props: Record<string, unknown> = {}) => {
   const el = button(id, "", onclick, { "aria-label": label, title: label, ...props });
   el.append(icon(name));
   return el;
@@ -98,8 +99,8 @@ export function stepper(id: string, name: string, value: number, range: { min: n
   box.setAttribute("aria-label", name);
   return h("span", { className: "stepper" }, nudge(-1), box, nudge(1));
 }
-export function picker(id: string, options: string[], value: string, set: (v: string) => void) {
-  const el = h("select", { id, onchange: (e: Event) => attempt(() => set((e.target as HTMLSelectElement).value)) },
+export function picker(id: string, options: string[], value: string, set: (v: string) => void, label = "") {
+  const el = h("select", { id, ...(label && { "aria-label": label }), onchange: (e: Event) => attempt(() => set((e.target as HTMLSelectElement).value)) },
     ...(options.includes(value) ? [] : [h("option", { value }, value ? `${value} (missing)` : "Choose…")]), ...options.map((o) => h("option", { value: o }, o)));
   el.value = value;
   return el;

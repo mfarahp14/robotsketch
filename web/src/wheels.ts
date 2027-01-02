@@ -24,7 +24,7 @@ export const START: Place = { x: 0, y: 0, facing: 0 };
 /** The driving wheels, or why this robot has none that can be used. */
 export function findWheels(robot: Robot, measures: Measures, fixed: boolean): Wheels | string {
   const spinning = robot.joints.filter((j) => j.type === "continuous" && !j.mimic);
-  if (!spinning.length) return "This robot has no wheels.";
+  if (!spinning.length) return "It has no wheels.";
   const at = forwardKinematics(robot, {}), heldBy = new Map(robot.joints.map((j) => [j.child, j]));
   const carrier = (j: Joint): Joint | undefined => { const up = heldBy.get(j.parent); return up?.type === "fixed" ? carrier(up) : up; };
   const boxOf = (l: Link) => boundsOf(l.collisions.length ? l.collisions : l.shapes, measures)?.applyMatrix4(at.get(l.name)!);

@@ -14,7 +14,8 @@ export interface Preset {
   urdf(v: Record<string, number>): string;
 }
 
-const ORANGE = "0.95 0.42 0.12 1", DARK = "0.45 0.44 0.52 1", LIGHT = "0.86 0.86 0.88 1";
+/** A colour of its own for each, which also gives it its paper, over the same dark and light parts. */
+const RED = "0.98 0.3 0.17 1", PINK = "0.96 0.37 0.57 1", TEAL = "0 0.69 0.61 1", YELLOW = "0.98 0.74 0 1", DARK = "0.2 0.22 0.4 1", LIGHT = "0.96 0.96 0.98 1";
 const n = (v: number) => String(Number(v.toPrecision(9)));
 const xyz = (...v: number[]) => v.map(n).join(" ");
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -65,9 +66,9 @@ export const PRESETS: Preset[] = [
     urdf: (v) => robot("arm",
       link("base_link", { radius: 0.08, length: v.base }, [0, 0, v.base / 2], DARK) +
       joint("base_turn", "revolute", "base_link", "turntable", [0, 0, v.base], moves("0 0 1", rad(-170), rad(170), rad(v.speed))) +
-      link("turntable", { radius: 0.065, length: 0.06 }, [0, 0, 0.03], ORANGE) +
+      link("turntable", { radius: 0.065, length: 0.06 }, [0, 0, 0.03], RED) +
       joint("shoulder", "revolute", "turntable", "upper_arm", [0, 0, 0.06], moves("0 1 0", rad(-v.bend), rad(v.bend), rad(v.speed))) +
-      link("upper_arm", { box: [0.06, 0.06, v.upper] }, [0, 0, v.upper / 2], ORANGE) +
+      link("upper_arm", { box: [0.06, 0.06, v.upper] }, [0, 0, v.upper / 2], RED) +
       joint("elbow", "revolute", "upper_arm", "forearm", [0, 0, v.upper], moves("0 1 0", rad(-v.bend), rad(v.bend), rad(v.speed))) +
       link("forearm", { box: [0.045, 0.045, v.fore] }, [0, 0, v.fore / 2], LIGHT) +
       joint("wrist", "fixed", "forearm", "hand", [0, 0, v.fore]) +
@@ -82,7 +83,7 @@ export const PRESETS: Preset[] = [
     urdf: (v) => robot("pan_tilt",
       link("base_link", { radius: 0.05, length: v.post }, [0, 0, v.post / 2], DARK) +
       joint("pan", "revolute", "base_link", "yoke", [0, 0, v.post], moves("0 0 1", rad(-v.pan), rad(v.pan), rad(v.speed))) +
-      link("yoke", { box: [0.05, 0.05, 0.08] }, [0, 0, 0.04], ORANGE) +
+      link("yoke", { box: [0.05, 0.05, 0.08] }, [0, 0, 0.04], PINK) +
       joint("tilt", "revolute", "yoke", "camera", [0, 0, 0.08], moves("0 1 0", rad(-v.tilt), rad(v.tilt), rad(v.speed))) +
       link("camera", { box: [0.08, v.camera, 0.06] }, [0.03, 0, 0.03], LIGHT) +
       joint("lens_mount", "fixed", "camera", "lens", [0.07, 0, 0.03]) +
@@ -99,7 +100,7 @@ export const PRESETS: Preset[] = [
       joint("rail_mount", "fixed", "base_link", "rail", [0, 0, v.height]) +
       link("rail", { box: [v.rail, 0.05, 0.03] }, [v.rail / 2, 0, 0.015], LIGHT) +
       joint("slide", "prismatic", "rail", "carriage", [0.1, 0, 0], moves("1 0 0", 0, v.rail - 0.15, v.speed)) +
-      link("carriage", { box: [0.08, v.opening + 0.06, 0.05] }, [0, 0, -0.025], ORANGE) +
+      link("carriage", { box: [0.08, v.opening + 0.06, 0.05] }, [0, 0, -0.025], TEAL) +
       joint("grip", "prismatic", "carriage", "left_jaw", [0, 0.01, -0.05], moves("0 1 0", 0, v.opening / 2, v.speed)) +
       link("left_jaw", { box: [0.03, 0.015, 0.09] }, [0, 0, -0.045], DARK) +
       joint("grip_right", "prismatic", "carriage", "right_jaw", [0, -0.01, -0.05], moves("0 -1 0", 0, v.opening / 2, v.speed) + `<mimic joint="grip" multiplier="1" offset="0"/>`) +
@@ -119,7 +120,7 @@ export const PRESETS: Preset[] = [
         link(`${side}_wheel`, { radius: v.wheel, length: 0.03 }, [0, 0, 0], DARK, "1.5707963267949 0 0",
           `\n    <visual><geometry><box size="${xyz(v.wheel * 1.5, 0.034, v.wheel * 0.2)}"/></geometry><material name="spoke"><color rgba="${LIGHT}"/></material></visual>`); // so you can see it turn
       return free("rover",
-        link("base_link", { box: [v.length, v.width, thick] }, [v.length * 0.15, 0, thick / 2 - ball * 0.2], ORANGE) +
+        link("base_link", { box: [v.length, v.width, thick] }, [v.length * 0.15, 0, thick / 2 - ball * 0.2], YELLOW) +
         wheel("left", track / 2) + wheel("right", -track / 2) +
         joint("caster_mount", "fixed", "base_link", "caster", [front, 0, ball - v.wheel]) + link("caster", { ball }, [0, 0, 0], LIGHT) +
         joint("mast_mount", "fixed", "base_link", "mast", [v.length * 0.3, 0, thick - ball * 0.2]) + link("mast", { radius: 0.012, length: v.mast }, [0, 0, v.mast / 2], DARK) +

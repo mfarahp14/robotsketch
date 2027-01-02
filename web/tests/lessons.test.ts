@@ -5,7 +5,7 @@ import { CALLS, Example, addressOf, callsIn, lessonAt } from "../src/lesson";
 import { PRESETS } from "../src/presets";
 import robotPy from "../src/ros/robot.py?raw";
 import { Session } from "../src/session";
-import { SNIPPETS, snippetById } from "../src/snippets";
+import { SNIPPETS, shownLimits, snippetById } from "../src/snippets";
 
 const open = (id: string) => { const s = new Session(null); s.openPreset(id); return s; };
 /** Robots that not every snippet suits: names in the way, one joint, no joints, wheels only, no pose but the one it starts in. */
@@ -32,13 +32,21 @@ describe.each(SNIPPETS)("the lesson on $id", (snippet) => {
     for (const call of callsIn(python.source)) { expect(CALLS[call], call).toBeTruthy(); expect(robotPy).toContain(`def ${call}(self`); }
   });
   it("has code marked up properly", () => {
-    const words = [lesson.use, ...lesson.how, ...lesson.code.map((x) => x[1]), ...lesson.trouble.flat(), ...lesson.tasks.flatMap((t) => [t.ask, t.see])];
+    const words = [lesson.use, ...lesson.how, ...lesson.code.map((x) => x[1]), ...lesson.trouble.flat(), ...lesson.tasks.flatMap((t) => [t.ask, typeof t.see === "string" ? t.see : ""])];
     for (const text of words) { expect(text.split("`").length % 2, text).toBe(1); expect(text.trim()).toBe(text); }
   });
   it("can be shown on the robot it names", () => {
-    const e = new Example(snippet, open(lesson.on));
+    const e = new Example(snippet, open(lesson.on)), { poses } = lesson;
     expect(e.why).toBe("");
-    expect(e.tasks).toHaveLength(lesson.tasks.length);
+    expect(e.tasks.length).toBeGreaterThan(0);
+    for (const pose of Object.values(poses ?? {})) for (const [name, at] of Object.entries(pose)) { // whatever that robot is made like later on
+      const { min, max } = shownLimits(e.ctx.joints.find((j) => j.name === name)!);
+      expect(at).toBeGreaterThanOrEqual(min); expect(at).toBeLessThanOrEqual(max);
+    }
+  });
+  it("has no task that no robot can do", () => {
+    const asked = new Set(robots().flatMap((s) => new Example(snippet, s).tasks.map((t) => t.ask)));
+    expect([...asked].sort()).toEqual(lesson.tasks.map((t) => t.ask).sort());
   });
   it("plays on any robot, and so does everything it asks you to try", () => {
     for (const session of robots()) {
@@ -46,9 +54,14 @@ describe.each(SNIPPETS)("the lesson on $id", (snippet) => {
       expect(e.session === session).toBe(!e.why);
       expect(e.moves.length).toBeGreaterThan(0);
       expect(e.moves.filter((m) => m.late), session.robot.name).toEqual([]);
-      for (const { ask, values } of e.tasks) {
+      expect(e.low.size).toBe(0);
+      expect(e.player.total).toBeLessThanOrEqual(60);
+      expect(e.moves.filter((m) => m.says.startsWith("Stays where it is")), session.robot.name).toEqual([]);
+      for (const { ask, see, values } of e.tasks) {
         e.fill(values);
         expect(e.problems.flat(), `${session.robot.name}: ${ask}`).toEqual([]);
+        expect(e.low.size).toBe(0);
+        expect(see).toBeTruthy();
         expect(JSON.stringify(e.step.values), `${session.robot.name}: ${ask}`).not.toBe(first);
       }
       expect(JSON.stringify([session.doc, session.canUndo])).toBe(was);
@@ -89,7 +102,7 @@ print(json.dumps(out))`;
   it("says in words what the robot does", () => {
     const on = (robot: string, snippet: string) => new Example(snippetById(snippet), open(robot));
     const says = (e: Example) => e.moves.map((m) => m.says);
-    expect(says(on("arm", "sweep"))[0]).toMatch(/^base_turn to −\d+°$/);
+    expect(says(on("arm", "sweep"))[0]).toMatch(/^shoulder to −\d+°$/);
     expect(says(on("rover", "drive"))).toEqual(["Rolls 0.5 m forwards"]);
     expect(says(on("rover", "turn"))).toEqual(["Turns 90° to the left"]);
     expect(says(on("arm", "wait"))[1]).toBe("Holds still");
@@ -107,7 +120,7 @@ print(json.dumps(out))`;
   });
   it("keeps a borrowed robot for itself", () => {
     const arm = open("arm"), e = new Example(snippetById("drive"), arm);
-    expect([e.why, e.session.robot.name]).toEqual(["This robot has no wheels.", "rover"]);
+    expect([e.why, e.session.robot.name]).toEqual(["It has no wheels.", "rover"]);
     expect(new Example(snippetById("turn"), arm).session).toBe(e.session);
     expect(new Example(snippetById("pick_and_place"), open("rover")).ctx.poses).toHaveProperty("tray");
     expect(new Example(snippetById("sweep"), open("slide_gripper")).ctx.poses).not.toHaveProperty("tray");

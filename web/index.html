@@ -5,22 +5,29 @@
 <title>Robotsketch</title>
 <meta name="claude:search" content="A robot sketching tool. Pick a simple arm, gripper or rover, open a real robot such as the UR5 or Fetch, or import a URDF, set its variables, build a program from motion snippets, watch it play in 3D, learn the Python behind each snippet, and export a URDF or a ROS 2 starter project.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#a7e3f4">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23a7e3f4'/%3E%3Cg fill='none' stroke='%231a1d42' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 26V7l12 5-12 5 11 8'/%3E%3C/g%3E%3Ccircle cx='21.5' cy='25.5' r='3.5' fill='%232032ee'/%3E%3C/svg%3E">
 </head>
 <body>
 <header>
-  <h1>Robotsketch</h1>
-  <button id="undo" type="button">Undo</button>
-  <button id="redo" type="button">Redo</button>
+  <h1 aria-label="Robotsketch"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path pathLength="1" d="M8 28V5l15 6.500L8 18l14 9"/><circle cx="8" cy="5" r="2.6"/><circle cx="23" cy="11.5" r="2.6"/><circle cx="8" cy="18" r="2.6"/><circle class="pen" r="3.6"/></svg><span aria-hidden="true">Robot<b>sketch</b></span></h1>
 </header>
 <main>
   <section id="stage" aria-label="3D view">
     <div id="view"></div>
-    <button id="whole" type="button" title="Show the whole robot">Show all</button>
+    <div id="clear"></div>
+    <p id="name"></p>
+    <div id="tools">
+      <span><button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button><button id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button></span>
+      <button id="whole" type="button" title="Show the whole robot">Show all</button>
+    </div>
     <div id="loading"></div>
     <div id="transport">
-      <button id="play" type="button" title="Space" class="main">Play</button>
-      <div id="track"><span id="doing"></span><input id="time" type="range" min="0" max="1" step="0.01" value="0" aria-label="Time in the program"></div>
-      <output id="clock"></output>
+      <button id="play" type="button" title="Space" class="main"></button>
+      <div id="track">
+        <span id="doing"></span><output id="clock"></output>
+        <div id="line"><input id="time" type="range" min="0" max="1" step="0.01" value="0" aria-label="Time in the program"><svg preserveAspectRatio="none" aria-hidden="true"></svg><svg preserveAspectRatio="none" aria-hidden="true"></svg><i id="pen"></i><ol id="stops" aria-hidden="true"></ol></div>
+      </div>
     </div>
   </section>
   <div id="side">

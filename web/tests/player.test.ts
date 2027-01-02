@@ -30,20 +30,19 @@ describe("playing", () => {
     expect(Math.hypot(player.place.x, player.place.y)).toBeCloseTo(0);
     player.advance(10);
     expect(player.place.x).toBeCloseTo(1);
-    expect(player.path.some((p) => Math.hypot(p.x - 1, p.y) < 1e-6)).toBe(true);
   });
   it("moving a joint by hand stops it where it is", () => {
     program(false, ["drive", { distance: 1, seconds: 10 }]);
     player.play();
     player.advance(5);
     player.hold({ look: 0.3 });
-    expect([player.playing, player.positions.look]).toEqual([false, 0.3]);
+    expect([player.playing, player.positions.look, player.strayed]).toEqual([false, 0.3, true]);
     expect(player.place.x).toBeCloseTo(0.5);
   });
   it("starts a new robot at rest, and has nothing to play without steps", () => {
     player.seek(2);
     session.openPreset("arm"); player.follow(true);
-    expect([player.now, player.place.x, player.path.length]).toEqual([0, 0, 0]);
+    expect([player.now, player.place.x, player.strayed]).toEqual([0, 0, false]);
     expect(Object.keys(player.positions)).toEqual(session.ctx.joints.map((j) => j.name));
     program(false);
     player.play();

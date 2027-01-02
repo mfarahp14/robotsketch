@@ -31,8 +31,8 @@ export function packageName(robotName: string): string {
   return base.endsWith("_robot") ? base : `${base}_robot`;
 }
 
-/** Strings, numbers and lists are written the same way in JSON, Python and YAML. */
-const lit = (v: unknown): string => (Array.isArray(v) ? `[${v.map(lit).join(", ")}]` : JSON.stringify(v));
+/** Strings, numbers and lists are written the same way in JSON, Python and YAML. A number that isn't filled in yet is written as dots. */
+const lit = (v: unknown): string => (Array.isArray(v) ? `[${v.map(lit).join(", ")}]` : Number.isNaN(v) ? "..." : JSON.stringify(v));
 const round = (v: number) => Number(v.toFixed(6));
 const float = (v: number) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
@@ -59,6 +59,12 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
     if (wheels) for (const name of limbsOf(robot).base) {
       const gripped = extras.some((g) => g.getAttribute("reference") === name && g.querySelector("mu1, mu"));
       if (!gripped && robot.links.find((l) => l.name === name)!.collisions.length) x.top.append(x.make("gazebo", { reference: name }, x.make("mu1", {}, "0.01"), x.make("mu2", {}, "0.01")), "\n");
+    }
+    // A wheel's flat rim touches the floor at one edge or the other, never along its whole width, so the robot would turn too
+    // far or not far enough. A ball touches right below the axle, which is where the wheel controller counts from.
+    if (wheels) for (const name of [...wheels.left, ...wheels.right]) {
+      const held = robot.joints.find((j) => j.name === name)!.child;
+      x.collide(robot.links.find((l) => l.name === held)!, [{ pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, geometry: { kind: "sphere", radius: wheels.radius }, color: null }]);
     }
     // Gazebo ignores a size of zero and uses one of its own, which can be as big as the robot.
     for (const el of x.all("collision")) {
@@ -124,9 +130,13 @@ export function callOf(s: Step): string {
   const { python } = snippetById(s.snippet);
   return `${python.name}(robot, ${Object.entries(python.args(s.values)).map(([k, v]) => `${k}=${lit(v)}`).join(", ")})`;
 }
-export function programPy(steps: Step[], repeat: boolean): string {
+/** The program as a Python function. Every step is two lines: its name, and the call that does it. */
+export function programLines(steps: Step[], repeat: boolean): string[] {
   const calls = steps.flatMap((s, i) => [`robot.step(${lit(`${i + 1}. ${snippetById(s.snippet).title}`)})`, callOf(s)]);
   const body = repeat && calls.length ? ["while True:", ...calls.map((c) => `    ${c}`)] : calls.length ? calls : ["pass"];
+  return ["def program(robot):", ...body.map((l) => `    ${l}`)];
+}
+export function programPy(steps: Step[], repeat: boolean): string {
   const used = [...new Set(steps.map((s) => snippetById(s.snippet).python.name))].sort();
   return `"""The program you made in the browser.
 
@@ -135,8 +145,7 @@ Re-exporting replaces this file. To make your own copy, run: bash start.sh mine
 from .robot import run
 ${used.length ? `from .snippets import ${used.join(", ")}\n` : ""}
 
-def program(robot):
-${body.map((l) => `    ${l}`).join("\n")}
+${programLines(steps, repeat).join("\n")}
 
 
 def main():

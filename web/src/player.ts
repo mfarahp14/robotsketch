@@ -14,7 +14,10 @@ export class Player {
   positions: Positions = {};
   /** Where a robot with wheels has got to. */
   place = START;
-  private lapStart: Place = START; // where it was when the program last went round
+  /** Where it was when the program last went round. */
+  lap: Place = START;
+  /** Whether it has been moved by hand, away from where the program had it. */
+  strayed = false;
 
   constructor(private program: Playable) { this.follow(true); }
 
@@ -23,12 +26,6 @@ export class Player {
   get step(): number | null { return this.at()?.step ?? null; }
   /** The same for the move, counted over the whole program. */
   get move(): number | null { return this.at()?.move ?? null; }
-  /** The places this program drives through, in order. Empty if it doesn't drive. */
-  get path(): Place[] {
-    const { segments } = this.program;
-    if (!segments.some((s) => s.distance)) return [];
-    return [...segments.map((s) => s.place), sample(segments, this.total)!.place].map((p) => onwards(this.lapStart, p));
-  }
 
   /** Carries on after the program or robot changed. A new robot starts at rest. */
   follow(isNew: boolean): void {
@@ -36,12 +33,14 @@ export class Player {
     if (isNew || !this.program.segments.length) this.playing = false;
     this.positions = Object.fromEntries(this.program.ctx.joints.map((j) =>
       [j.name, isNew ? restOf(j) : Math.min(j.limit.upper, Math.max(j.limit.lower, this.positions[j.name] ?? 0))]));
-    if (!this.playing) this.lapStart = START;
-    this.place = onwards(this.lapStart, this.at()?.place ?? START);
+    if (!this.playing) this.lap = START;
+    if (isNew) this.strayed = false;
+    this.place = onwards(this.lap, this.at()?.place ?? START);
   }
   /** Moves joints by hand, which stops playing. */
   hold(positions: Positions): void {
     this.playing = false;
+    this.strayed = true;
     this.positions = { ...this.positions, ...positions };
   }
   play(): void {
@@ -63,7 +62,7 @@ export class Player {
     if (t >= total) {
       if (loopFrom === null) { t = total; this.playing = false; } else {
         const end = sample(segments, total)!.place, again = sample(segments, loopFrom)!.place;
-        this.lapStart = onwards(this.lapStart, onwards(end, back(again))); // drives on from where it is
+        this.lap = onwards(this.lap, onwards(end, back(again))); // drives on from where it is
         t = Math.min(total, loopFrom + (t - total));
       }
     }
@@ -71,12 +70,13 @@ export class Player {
   }
 
   private at() { return this.now > 0 ? sample(this.program.segments, this.now) : null; }
-  private jump(t: number): void { this.lapStart = START; this.show(t); }
+  private jump(t: number): void { this.lap = START; this.show(t); }
   private show(t: number): void {
     this.now = t;
+    this.strayed = false;
     const at = sample(this.program.segments, t);
     if (!at) return;
     this.positions = at.positions;
-    this.place = onwards(this.lapStart, at.place);
+    this.place = onwards(this.lap, at.place);
   }
 }

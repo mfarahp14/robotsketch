@@ -2,8 +2,9 @@
 // the saved copy. The panel reads from here and sends changes here. Nothing here draws.
 import type { Assets } from "./assets";
 import { type Finding, checkUp, fixAll } from "./checkup";
+import { LIBRARY } from "./library";
 import { measureMeshes, meshNames } from "./meshes";
-import { type Segment, timeline, totalTime } from "./motion";
+import { type Move, type Segment, timeline, totalTime } from "./motion";
 import { PRESETS, type Preset, defaultsOf } from "./presets";
 import { contextOf, starterPoses, starterSteps, stepsUnderFloor } from "./project";
 import { type Robot, drivenJoints, fromShown, parseUrdf, tidyShown } from "./robot";
@@ -35,7 +36,9 @@ export interface Change {
 }
 /** What a program makes the robot do. */
 export interface Outcome {
-  /** The program as timed motion. Empty while any step has a problem. */
+  /** The moves the steps ask for, one after another. Empty while any step has a problem. */
+  asked: Move[];
+  /** The same as timed motion. If the program repeats, it's here twice. */
   segments: Segment[];
   /** Where playing goes back to at the end of a program that repeats. */
   loopFrom: number | null;
@@ -77,13 +80,14 @@ function outcomeOf(robot: Robot, measures: Measures, ctx: Context, { steps, repe
   const once = timeline(robot, moves, speed, wheels);
   // The first pass starts from rest and later ones from wherever the last ended, so they can differ.
   const segments = repeat ? timeline(robot, [...moves, ...moves], speed, wheels).map((s) => ({ ...s, step: s.step % moves.length })) : once;
-  return { segments, loopFrom: repeat && once.length ? totalTime(once) : null, problems: found, low: stepsUnderFloor(robot, measures, fixed, once) };
+  return { asked: moves.flat(), segments, loopFrom: repeat && once.length ? totalTime(once) : null, problems: found, low: stepsUnderFloor(robot, measures, fixed, once) };
 }
 
 export class Session implements Outcome {
   doc!: Doc;
   robot!: Robot;
   ctx!: Context;
+  asked: Move[] = [];
   segments: Segment[] = [];
   loopFrom: number | null = null;
   problems: string[][] = [];
@@ -117,6 +121,11 @@ export class Session implements Outcome {
     this.welcome = note;
   }
 
+  /** What people call the open robot. */
+  get title(): string {
+    const s = this.doc.source;
+    return s.kind === "preset" ? presetById(s.id).title : LIBRARY.find((r) => r.id === s.library)?.title ?? this.robot.name.replaceAll("_", " ");
+  }
   /** The open robot's 3D files. */
   get assets(): Assets { return (this.doc.source.kind === "import" && this.files.get(this.doc.source.files)) || new Map(); }
   get canUndo() { return this.past.length > 0; }
@@ -135,8 +144,16 @@ export class Session implements Outcome {
     edit(next);
     return parseUrdf(urdfOf(next));
   }
-  /** What another program would make this robot do. The open one stays as it is. */
-  rehearse(steps: Step[]): Outcome { return outcomeOf(this.robot, this.measures, this.ctx, { ...this.doc, steps, repeat: false }); }
+  /** What another program would make this robot do, with these poses to go to. The open one stays as it is. */
+  rehearse(steps: Step[], poses = this.ctx.poses): Outcome { return outcomeOf(this.robot, this.measures, { ...this.ctx, poses }, { ...this.doc, steps, repeat: false }); }
+  /** Adds a step at the end, and any of these poses that it goes to and that aren't saved yet. */
+  add(snippet: string, values: Values, poses: Poses = {}): Change {
+    const needed = Object.entries(poses).filter(([name]) => Object.values(values).flat().includes(name));
+    return this.change((d) => {
+      d.poses = { ...Object.fromEntries(needed), ...d.poses };
+      d.steps.push({ id: Math.max(0, ...d.steps.map((s) => s.id)) + 1, snippet, values: structuredClone(values) });
+    });
+  }
   openPreset(id: string): Change { return this.commit(docFor(presetSource(id))); }
 
   /** Opens an imported robot with the files it came with. If it's the robot that's already open

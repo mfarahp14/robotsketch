@@ -1,6 +1,7 @@
+import type { Drawn } from "../icons";
 import type { Move } from "../motion";
 import type { Wheels } from "../wheels";
-import { type DrivenJoint, restOf, toShown, unitOf } from "../robot";
+import { type DrivenJoint, placesOf, restOf, toShown, unitOf } from "../robot";
 
 /** Saved poses, in degrees and metres. */
 export type Poses = Record<string, Record<string, number>>;
@@ -24,6 +25,7 @@ export interface Snippet {
   id: string;
   title: string;
   blurb: string;
+  icon: Drawn;
   /** Why this robot can't use the snippet, or null if it can. */
   unfit(ctx: Context): string | null;
   defaults(ctx: Context): Values;
@@ -53,35 +55,50 @@ export interface Lesson {
   on: string;
   /** Poses for that robot, where the ones it starts with don't make a good example. */
   poses?: Poses;
-  /** A program to watch with this snippet in it once, or why this robot can't show it. Left out, it's one step with the starting answers. */
-  example?(ctx: Context): [snippet: string, values: Values][] | string;
+  /** What to watch, best first: some would push part of a robot through the floor, or take a slow one all day. Or why this robot can't show
+   *  any. Left out, it's one step with the starting answers. `chosen` is what the person answered where their own program uses the snippet. */
+  example?(ctx: Context, chosen?: Values): Scene[] | string;
 }
+/** A short program with the snippet in it once. `poses` are any it needs that aren't saved for this robot. */
+export interface Scene { steps: [snippet: string, values: Values][]; poses?: Poses }
 export interface Task {
   ask: string;
-  /** What to change in the example's answers, or null if this robot doesn't have what it takes. */
-  solve(values: Values, ctx: Context): Values | null;
-  /** What there is to notice. */
-  see: string;
+  /** What to change in the example's answers, best first as above. Empty if this robot doesn't have what it takes. */
+  solve(values: Values, ctx: Context): Values[];
+  /** What there is to notice, which may depend on what the robot makes of it. Null if there's nothing to see after all. */
+  see: string | ((moves: Timed[]) => string | null);
 }
+/** How long a move takes, and was asked to take. It's late if the robot can't do it in that. */
+export interface Timed { seconds: number; asked: number; late: boolean }
 
-export const needsJoint = (ctx: Context) => (ctx.joints.length ? null : "This robot has no joints with limits to move.");
+/** What to see when a task asks for more speed than there is. */
+export const tooFast = (moves: Timed[]) => {
+  const late = moves.find((m) => m.late);
+  return late ? `No: it takes ${late.seconds.toFixed(1)} seconds. Nothing goes faster than the top speed on the Program tab.` : null;
+};
+/** A scene for each of the first joints, since one that lies near the floor may not have room to move. */
+export const withAnyJoint = (ctx: Context, scene: (j: DrivenJoint) => Scene): Scene[] => ctx.joints.slice(0, 8).map(scene);
+
+export const needsJoint = (ctx: Context) => (ctx.joints.length ? null : "It has no joints with limits to move.");
 
 export const needsWheels = (ctx: Context) => (typeof ctx.wheels === "string" ? ctx.wheels : null);
 
-export const seconds = (label: string): Field => ({ key: "seconds", label, kind: "number", min: 0.1, max: 120, step: 0.1, unit: "s" });
+/** The longest a move can be asked to take, in seconds. */
+export const LONGEST = 120;
+export const seconds = (label: string): Field => ({ key: "seconds", label, kind: "number", min: 0.1, max: LONGEST, step: 0.1, unit: "s" });
 export const times = (label: string): Field => ({ key: "times", label, kind: "number", min: 1, max: 1000, step: 1, unit: "×", whole: true });
 
 /** Shown limits, rounded inwards so a typed limit never lands just outside the real one. */
 export function shownLimits(j: DrivenJoint): { min: number; max: number; step: number; unit: string } {
-  const k = j.type === "prismatic" ? 1000 : 10;
+  const k = 10 ** placesOf(j);
   return {
     min: Math.ceil(toShown(j, j.limit.lower) * k - 1e-6) / k, max: Math.floor(toShown(j, j.limit.upper) * k + 1e-6) / k,
     step: 1 / k, unit: unitOf(j),
   };
 }
 export const NOWHERE = "It has no saved pose away from where it starts. You can make one on the Poses tab.";
-/** A saved pose that isn't where the robot starts, so that going there is something to see. */
-export const elsewhere = (ctx: Context) => Object.keys(ctx.poses).find((name) => ctx.joints.some((j) => {
+/** The saved poses that aren't where the robot starts, so that going there is something to see. */
+export const elsewhere = (ctx: Context) => Object.keys(ctx.poses).filter((name) => ctx.joints.some((j) => {
   const start = toShown(j, restOf(j)), { min, max } = shownLimits(j);
   return Math.abs((ctx.poses[name][j.name] ?? start) - start) > (max - min) * 0.01;
 }));

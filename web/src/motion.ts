@@ -46,6 +46,11 @@ export function timeline(robot: Robot, steps: Move[][], speed: number, wheels: W
   });
   return out;
 }
+/** How fast a move gets at its fastest: 1 is the top speed of the joint, or wheel, that it asks most of. */
+export function haste(joints: DrivenJoint[], wheels: Wheels | null, { from, to, duration }: Segment): number {
+  const most = new Map(joints.map((j) => [j.name, j.limit.velocity]));
+  return Math.min(1, Math.max(0, ...Object.keys(to).map((n) => (PEAK * Math.abs(to[n] - from[n])) / duration / (most.get(n) ?? wheels!.speed))));
+}
 export const totalTime = (segments: Segment[]) => { const last = segments.at(-1); return last ? last.start + last.duration : 0; };
 
 /** Where everything is at time `t`, and which move (counted over the whole program) and step that's in. */

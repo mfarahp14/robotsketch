@@ -34,27 +34,36 @@ export function answer(step: Step, key: string, value: Values[string], ctx: Cont
   }
 }
 
-/** What's wrong with a step's answers, in words to show next to it. Empty means it can run. */
-export function problems(step: Step, ctx: Context): string[] {
-  const s = snippetById(step.snippet);
-  const unfit = s.unfit(ctx);
-  if (unfit) return [unfit];
-  const out: string[] = [];
+/** Brings numbers within what the form allows. */
+export function withinFields(snippet: string, values: Values, ctx: Context): Values {
+  const out = { ...values };
+  for (const f of snippetById(snippet).fields(ctx, values)) { const v = values[f.key]; if (f.kind === "number" && typeof v === "number") out[f.key] = Math.min(f.max, Math.max(f.min, v)); }
+  return out;
+}
+
+/** Something wrong with a step, in words to show next to it, and the answer it's about unless the whole snippet is at fault. */
+export interface Problem { says: string; key?: string }
+/** What's wrong with a step's answers. Empty means it can run. */
+export function wrongAnswers(step: Step, ctx: Context): Problem[] {
+  const s = snippetById(step.snippet), unfit = s.unfit(ctx), out: Problem[] = [];
+  if (unfit) return [{ says: unfit }];
   for (const f of s.fields(ctx, step.values)) {
-    const v = step.values[f.key];
-    if (f.kind === "joint" && !ctx.joints.some((j) => j.name === v)) out.push(`This robot has no joint called "${v}".`);
-    if (f.kind === "joint" && f.not && v === step.values[f.not]) out.push(`${f.label}: choose a different joint from the other one.`);
-    if (f.kind === "pose" && !ctx.poses[v as string]) out.push(v ? `There's no saved pose called "${v}".` : "Choose a pose.");
+    const v = step.values[f.key], add = (says: string) => out.push({ says, key: f.key });
+    if (f.kind === "joint" && !ctx.joints.some((j) => j.name === v)) add(`This robot has no joint called "${v}".`);
+    if (f.kind === "joint" && f.not && v === step.values[f.not]) add(`${f.label}: choose a different joint from the other one.`);
+    if (f.kind === "pose" && !ctx.poses[v as string]) add(v ? `There's no saved pose called "${v}".` : "Choose a pose.");
     if (f.kind === "poses") {
       const list = v as string[];
-      if (!list.length) out.push("Add at least one pose.");
-      for (const p of new Set(list)) if (!ctx.poses[p]) out.push(`There's no saved pose called "${p}".`);
+      if (!list.length) add("Add at least one pose.");
+      for (const p of new Set(list)) if (!ctx.poses[p]) add(`There's no saved pose called "${p}".`);
     }
     if (f.kind === "number") {
-      if (typeof v !== "number" || !Number.isFinite(v)) out.push(`${f.label}: enter a number.`);
-      else if (v < f.min || v > f.max) out.push(`${f.label}: ${v} is outside ${f.min} to ${f.max}${f.unit && ` ${f.unit}`}.`);
-      else if (f.whole && !Number.isInteger(v)) out.push(`${f.label}: use a whole number.`);
+      const unit = f.unit === "°" ? "°" : f.unit && ` ${f.unit}`;
+      if (typeof v !== "number" || !Number.isFinite(v)) add(`${f.label}: enter a number.`);
+      else if (v < f.min || v > f.max) add(`${f.label}: ${v}${unit} is outside ${f.min} to ${f.max}${unit}.`);
+      else if (f.whole && !Number.isInteger(v)) add(`${f.label}: use a whole number.`);
     }
   }
   return out;
 }
+export const problems = (step: Step, ctx: Context) => wrongAnswers(step, ctx).map((p) => p.says);

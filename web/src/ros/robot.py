@@ -29,7 +29,8 @@ PACKAGE = "__PACKAGE__"
 CONTROLLER = "/joints_controller/follow_joint_trajectory"
 WHEELS = "/wheels_controller"
 CORRECTION = 2.0  # how eagerly driving catches up, per second
-CLOSE = {"m": 0.01, "degrees": 1.0}  # a drive or turn counts as done this near its goal
+CLOSE = {"m": 0.01, "degrees": 1.0}  # a drive or turn counts as done this near its goal...
+SETTLED = 0.3  # ...for this many seconds, as a heavy robot can swing right past it
 
 
 class Robot:
@@ -130,7 +131,7 @@ class Robot:
         duration = drive_duration(self.wheels, distance, turn, seconds, self.speed)
         self._log(f"{what} in {duration:.1f} s")
         x, y, facing = self._place
-        began, heard = self._node.get_clock().now(), time.monotonic()
+        began, heard, strayed = self._node.get_clock().now(), time.monotonic(), 0.0
         while True:
             self._place, before = None, self._place
             rclpy.spin_once(self._node, timeout_sec=0.1)
@@ -146,7 +147,9 @@ class Robot:
             passed = (self._node.get_clock().now() - began).nanoseconds / 1e9
             done, rate = smooth(passed / duration)
             behind, off = distance * done - gone if distance else 0.0, self._facing + turn * done - now_facing
-            if passed >= duration and abs(behind) < CLOSE["m"] and abs(math.degrees(off)) < CLOSE["degrees"]:
+            if abs(behind) > CLOSE["m"] or abs(math.degrees(off)) > CLOSE["degrees"]:
+                strayed = passed
+            if passed >= max(duration, strayed + SETTLED):
                 break
             if passed > duration + 3:
                 self._send(0.0, 0.0)

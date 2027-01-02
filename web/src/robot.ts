@@ -234,6 +234,8 @@ export const restOf = (j: DrivenJoint) => Math.min(j.limit.upper, Math.max(j.lim
 /** People see degrees and metres; URDF uses radians and metres. */
 const perUnit = (j: Joint) => (j.type === "prismatic" ? 1 : 180 / Math.PI);
 export const unitOf = (j: Joint) => (j.type === "prismatic" ? "m" : "°");
+/** How many decimals are worth showing of where a joint is: tenths of a degree, or millimetres. */
+export const placesOf = (j: Joint) => (j.type === "prismatic" ? 3 : 1);
 export const toShown = (j: Joint, v: number) => v * perUnit(j);
 export const fromShown = (j: Joint, v: number) => v / perUnit(j);
 /** A position as people see it: limited to the joint's range and rounded, never rounded past a limit. */

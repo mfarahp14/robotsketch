@@ -2,38 +2,57 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Assets } from "./assets";
+import { type Area, MARKED, Outlines, Shadows, Squares, Trail, flat, lights } from "./drawing";
+import { type Mark, Marks } from "./marks";
 import { loadMesh, painting } from "./meshes";
+import { paperFor } from "./paper";
+import type { Stand, Trace } from "./trace";
 import { type Place, START, baseMatrix } from "./wheels";
 import { type Positions, type Robot, type Shape, forwardKinematics, poseMatrix } from "./robot";
 
 const DEFAULT_COLOR: NonNullable<Shape["color"]> = [0.8, 0.8, 0.83, 1];
+/** Where a new robot is looked at from. */
+const FRONT = new THREE.Vector3(0.75, -1, 0.5).normalize();
+/** How long a new robot takes to be drawn and coloured in, and what it will do after that, in ms. */
+const LINES = 620, COLOURS = 520, PLAN = 320;
+
+/** Where the robot is looked at from, and whether the view still follows it by itself. */
+export interface Eye { at: THREE.Vector3; to: THREE.Vector3; follows: boolean }
 
 export class Viewer {
-  private renderer = new THREE.WebGLRenderer({ antialias: true });
+  private renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(40, 1, 0.005, 500);
+  private camera = new THREE.PerspectiveCamera(26);
   private controls: OrbitControls;
   private links = new Map<string, THREE.Group>();
   private body = new THREE.Group();
   private robot: Robot | null = null;
-  private grid = floor();
-  private path = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: "#ff8a4c" }));
+  private squares = new Squares();
+  private shadows = new Shadows();
+  private outlines = new Outlines();
+  private ink = new THREE.Scene(); // drawn last, over the outlines
+  private trail: Trail;
+  private marks: Marks;
+  private times: number[] = [];
   private place: Place = START;
-  /** The height of the robot's origin above the floor, and the point it turns about. */
-  private stand: { height: number; centre: [number, number] } = { height: 0, centre: [0, 0] };
+  private stand: Stand = { height: 0, centre: [0, 0] };
+  /** The part of the view that nothing covers, in pixels from its bottom left corner. */
+  private open: Area = { x: 0, y: 0, w: 1, h: 1 };
+  private size = { w: 1, h: 1 };
+  private begun = -Infinity; // when the robot began to be drawn
+  /** The colour of the paper the robot is on. */
+  paper = "#a7e3f4";
 
-  constructor(private host: HTMLElement) {
+  /** `host` is filled with the drawing, and `clear` lies over the part of it that can be seen. */
+  constructor(private host: HTMLElement, private clear: HTMLElement) {
     host.append(this.renderer.domElement);
+    this.marks = new Marks(host);
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-    this.scene.background = new THREE.Color("#2c2937");
     this.camera.up.set(0, 0, 1); // ROS convention: z is up
-    const key = new THREE.DirectionalLight("#fff", 2.6);
-    key.position.set(2, -3, 5);
-    const fill = new THREE.DirectionalLight("#ffd9c2", 0.9);
-    fill.position.set(-3, 2, 1);
-    this.path.frustumCulled = false; // its points change
+    this.renderer.autoClear = false;
     this.body.matrixAutoUpdate = false;
-    this.scene.add(new THREE.HemisphereLight("#fff", "#6b6580", 1.5), key, fill, this.grid, this.path, this.body);
+    this.scene.add(...lights(), this.squares, this.body);
+    this.ink.add(this.trail = new Trail(this.renderer.getPixelRatio()));
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("change", () => this.draw());
     let held = { far: 0, at: new THREE.Vector3() };
@@ -42,13 +61,17 @@ export class Viewer {
     this.controls.addEventListener("end", () => { if (Math.abs(far() / held.far - 1) > 0.01 || held.at.distanceTo(this.controls.target) > held.far * 0.01) this.follows = false; });
     this.tapping();
     painting.arrived = () => this.draw();
-    new ResizeObserver(() => this.resize()).observe(host);
+    const sized = new ResizeObserver(() => this.resize());
+    sized.observe(host);
+    sized.observe(clear);
   }
 
   /** Takes on a robot, to be drawn by the next `pose`. 3D models that can't be read are left out. */
-  show(robot: Robot, assets: Assets, stand: Viewer["stand"]): void {
+  show(robot: Robot, assets: Assets, stand: Stand): void {
     this.robot = robot;
     this.stand = stand;
+    this.highlight([]);
+    this.marks.show(null); // it may be about a part this one doesn't have
     this.body.traverse((o) => {
       if (o instanceof THREE.Mesh) { o.geometry.dispose(); for (const m of [o.material].flat()) m.dispose(); }
     });
@@ -64,36 +87,94 @@ export class Viewer {
       try { holder.add(painted(loadMesh(g.filename, assets), shape)); } catch { /* the panel lists what's missing */ }
     }
   }
+  /** Puts the robot on paper of its own. One that's new here is drawn line by line. */
+  present(isNew: boolean): void {
+    this.paper = paperFor(this.robot!.name, this.colours());
+    if (!isNew) return;
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) this.begun = performance.now();
+    this.fit(true);
+  }
+  get eye(): Eye { return { at: this.camera.position.clone(), to: this.controls.target.clone(), follows: this.follows }; }
+  /** Looks from where it did before. */
+  lookFrom({ at, to, follows }: Eye): void {
+    this.camera.position.copy(at);
+    this.controls.target.copy(to);
+    this.controls.update();
+    this.follows = follows;
+    this.draw();
+  }
+  /** What colours the robot has, and how much of each. */
+  private colours(): [string, number][] {
+    const out: [string, number][] = [];
+    this.body.updateMatrixWorld(true);
+    for (const o of this.meshes()) {
+      const { x, y, z } = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()), all = [o.material].flat() as THREE.MeshToonMaterial[];
+      for (const m of all) out.push([`#${m.color.getHexString()}`, (x * y + y * z + z * x) / all.length]);
+    }
+    return out;
+  }
+  private meshes(of: THREE.Object3D = this.body): THREE.Mesh[] {
+    const out: THREE.Mesh[] = [];
+    of.traverse((o) => { if (o instanceof THREE.Mesh) out.push(o); });
+    return out;
+  }
 
   /** Called when a part is tapped, with the place on it in the part's own frame. Dragging only turns the view. */
   tapped: ((link: string, point: [number, number, number]) => void) | null = null;
+  /** Called when a mouse comes over another part, or over none. Says whether that part can be tapped. */
+  hovered: ((link: string | null) => boolean) | null = null;
 
   private tapping(): void {
     const canvas = this.renderer.domElement, ray = new THREE.Raycaster();
-    let from: [number, number] | null = null;
-    canvas.addEventListener("pointerdown", (e) => { from = e.button || !e.isPrimary ? null : [e.clientX, e.clientY]; });
-    canvas.addEventListener("pointerup", (e) => {
-      if (!from || !this.tapped || Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 6) return;
+    const under = (e: PointerEvent) => {
       const r = canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.camera);
       const hit = ray.intersectObject(this.body, true)[0];
-      for (const [link, group] of this.links) for (let o: THREE.Object3D | null = hit?.object ?? null; o; o = o.parent) {
-        if (o === group) return this.tapped(link, group.worldToLocal(hit.point.clone()).toArray());
-      }
+      for (let o: THREE.Object3D | null = hit?.object ?? null; o; o = o.parent) for (const [link, group] of this.links) if (o === group) return { link, group, point: hit.point };
+      return null;
+    };
+    let from: [number, number] | null = null, over: string | null = null, looking = false;
+    const hover = (link: string | null) => {
+      if (link === over || !this.hovered) return;
+      over = link;
+      canvas.style.cursor = this.hovered(link) ? "pointer" : "";
+    };
+    canvas.addEventListener("pointerdown", (e) => { from = e.button || !e.isPrimary ? null : [e.clientX, e.clientY]; });
+    canvas.addEventListener("pointerup", (e) => {
+      const at = from;
+      from = null;
+      if (!at || !this.tapped || Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 6) return;
+      const part = under(e);
+      if (part) this.tapped(part.link, part.group.worldToLocal(part.point.clone()).toArray());
     });
+    canvas.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse" || e.buttons || looking) return;
+      looking = true;
+      requestAnimationFrame(() => { looking = false; hover(under(e)?.link ?? null); }); // finding the part takes a moment, so once a picture is enough
+    });
+    canvas.addEventListener("pointerleave", () => hover(null));
   }
 
+  private own = new Map<THREE.Mesh, THREE.Mesh["material"]>(); // what marked parts are painted with otherwise
   /** Makes these links stand out until the next call. */
   highlight(names: string[]): void {
-    for (const [name, group] of this.links) group.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      for (const m of [o.material].flat()) if ("emissive" in m) m.emissive.set(names.includes(name) ? "#e04a00" : "#000");
-    });
+    for (const [mesh, material] of this.own) mesh.material = material;
+    this.own.clear();
+    for (const name of names) for (const mesh of this.meshes(this.links.get(name))) {
+      this.own.set(mesh, mesh.material);
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(() => MARKED) : MARKED;
+    }
     this.draw();
   }
 
-  /** Moves the joints, and the robot itself to a place on the floor. The camera goes along. */
-  pose(positions: Positions, place: Place): void {
+  /** Writes a size or a joint's range on the drawing until the next call. */
+  mark(mark: Mark | null): void {
+    this.marks.show(mark);
+    this.draw();
+  }
+
+  /** Moves the joints, and the robot itself to a place on the floor. The camera goes along. `now` is how far into its program it is, for the line it draws, or null to leave that out. */
+  pose(positions: Positions, place: Place, now: number | null): void {
     if (!this.robot) return;
     this.body.matrix.copy(baseMatrix(place, this.stand.centre)).premultiply(new THREE.Matrix4().makeTranslation(0, 0, this.stand.height));
     const moved = new THREE.Vector3(place.x - this.place.x, place.y - this.place.y, 0);
@@ -101,35 +182,38 @@ export class Viewer {
     if (moved.lengthSq()) {
       this.camera.position.add(moved);
       this.controls.target.add(moved);
-      this.grid.position.set(Math.round(place.x), Math.round(place.y), 0); // whole squares, so the floor seems endless and still
       this.controls.update();
     }
+    this.trail.visible = now !== null;
+    if (now !== null) this.trail.upTo(Math.max(0, this.times.findLastIndex((t) => t <= now)));
     for (const [name, m] of forwardKinematics(this.robot, positions)) this.links.get(name)!.matrix.copy(m);
     this.body.updateMatrixWorld(true);
     this.look();
   }
 
-  /** Draws the way a robot with wheels will go. */
-  plan(places: Place[]): void {
-    const [cx, cy] = this.stand.centre;
-    this.path.geometry.dispose();
-    this.path.geometry = new THREE.BufferGeometry().setFromPoints(places.map((p) => new THREE.Vector3(p.x + cx, p.y + cy, 0.001)));
-    this.draw();
+  /** Takes on the lines the robot will draw, to be shown by the next `pose`. */
+  plan({ times, limbs, way }: Trace): void {
+    this.times = times;
+    this.trail.show(limbs, way, times, this.box().getSize(new THREE.Vector3()).length() / 28);
+  }
+  /** Moves the lines to where the robot starts its next round. */
+  from(lap: Place): void {
+    this.trail.matrix.copy(baseMatrix(lap, this.stand.centre));
+    this.trail.updateMatrixWorld(true);
   }
 
+  /** The space the robot takes up. */
+  private box(): THREE.Box3 {
+    const box = new THREE.Box3().setFromObject(this.body);
+    return box.isEmpty() ? box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1)) : box;
+  }
   /** Shows the whole robot, from where it's being looked at, or from the front for a new one. */
   fit(fresh = false): void {
-    const box = new THREE.Box3().setFromObject(this.body);
-    if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1));
-    const centre = box.getCenter(new THREE.Vector3()), from = fresh ? new THREE.Vector3(0.75, -1, 0.5) : this.camera.position.clone().sub(this.controls.target);
-    const back = from.normalize(), right = new THREE.Vector3().crossVectors(this.camera.up, back).normalize(), up = new THREE.Vector3().crossVectors(back, right);
-    // Far enough back for every corner of its box to fit, with room to move.
-    const tall = Math.tan((this.camera.fov * Math.PI) / 360) * 0.72, wide = tall * this.camera.aspect;
+    const box = this.box(), centre = box.getCenter(new THREE.Vector3()), back = fresh ? FRONT.clone() : this.camera.position.clone().sub(this.controls.target).normalize();
+    const right = new THREE.Vector3().crossVectors(this.camera.up, back).normalize(), up = new THREE.Vector3().crossVectors(back, right);
+    // Far enough back for every corner of its box to fit the open part of the view, with room to move.
+    const half = (Math.tan((this.camera.fov * Math.PI) / 360) * 0.7) / this.size.h, tall = half * this.open.h, wide = half * this.open.w;
     const distance = Math.max(0.05, ...corners(box).map((c) => { c.sub(centre); return c.dot(back) + Math.max(Math.abs(c.dot(up)) / tall, Math.abs(c.dot(right)) / wide); }));
-    // Robots in the wrong units can be 1000 times too big or small, and still need to be seen.
-    this.camera.near = Math.min(0.005, distance / 100);
-    this.camera.far = Math.max(500, distance * 20);
-    this.camera.updateProjectionMatrix();
     this.controls.target.copy(centre);
     this.camera.position.copy(centre).addScaledVector(back, distance);
     this.controls.update();
@@ -139,75 +223,124 @@ export class Viewer {
   /** Whether the view steps back when the robot outgrows it. Stops once someone zooms or slides the view themselves. */
   private follows = true;
   private look(): void { if (this.follows && this.outgrown()) this.fit(); else this.draw(); }
-  /** Whether the robot is about to leave the picture. */
+  /** Whether the robot is about to leave the open part of the view. */
   private outgrown(): boolean {
-    const box = new THREE.Box3().setFromObject(this.body);
+    const box = new THREE.Box3().setFromObject(this.body), { x, y, w, h } = this.open;
     if (box.isEmpty()) return false;
     this.camera.updateMatrixWorld();
-    return corners(box).some((c) => { c.project(this.camera); return Math.max(Math.abs(c.x), Math.abs(c.y)) > 0.95; });
-  }
-  /** A small picture of the robot alone, for the library's list. */
-  portrait(width: number, height: number): string {
-    const box = new THREE.Box3().setFromObject(this.body), c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
-    const eye = new THREE.PerspectiveCamera(20, width / height, r / 50, r * 50);
-    eye.up.set(0, 0, 1);
-    eye.position.copy(c).add(new THREE.Vector3(0.75, -1, 0.5).normalize().multiplyScalar(r * 5));
-    eye.lookAt(c);
-    // Zoom until the corners of its box just fit.
-    eye.updateMatrixWorld(true);
-    const most = Math.max(...corners(box).map((c) => { c.project(eye); return Math.max(Math.abs(c.x), Math.abs(c.y)); }));
-    eye.zoom = 0.92 / most;
-    eye.updateProjectionMatrix();
-    const was = this.scene.background, size = this.renderer.getSize(new THREE.Vector2()), ratio = this.renderer.getPixelRatio();
-    this.grid.visible = this.path.visible = false;
-    this.scene.background = new THREE.Color("#8d899c");
-    this.renderer.setPixelRatio(1);
-    this.renderer.setSize(width, height);
-    this.renderer.render(this.scene, eye);
-    const picture = this.renderer.domElement.toDataURL("image/png");
-    this.grid.visible = this.path.visible = true;
-    this.scene.background = was;
-    this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(size.x, size.y);
-    this.draw();
-    return picture;
+    return corners(box).some((c) => {
+      c.project(this.camera);
+      const across = ((c.x + 1) / 2) * this.size.w - x, up = ((c.y + 1) / 2) * this.size.h - y;
+      return Math.min(across, w - across) < w * 0.025 || Math.min(up, h - up) < h * 0.025;
+    });
   }
   private resize(): void {
     const { clientWidth: w, clientHeight: h } = this.host;
     if (!w || !h) return;
+    const all = this.host.getBoundingClientRect(), seen = this.clear.getBoundingClientRect();
+    this.size = { w, h };
+    this.open = { x: seen.left - all.left, y: all.bottom - seen.bottom, w: seen.width || w, h: seen.height || h };
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.camera.setViewOffset(w, h, w / 2 - this.open.x - this.open.w / 2, this.open.y + this.open.h / 2 - h / 2, w, h); // what it looks at is in the middle of the open part
     this.look();
   }
-  private draw(): void { this.renderer.render(this.scene, this.camera); }
+
+  private waiting = false;
+  /** Draws before the screen shows its next picture, however often it's asked to until then. */
+  private draw(): void {
+    if (this.waiting) return;
+    this.waiting = true;
+    requestAnimationFrame((now) => { this.waiting = false; this.drawNow(now); });
+  }
+  private drawNow(now: number): void {
+    const { renderer, camera, controls, outlines } = this, since = now - this.begun, far = camera.position.distanceTo(controls.target);
+    camera.near = far / 100;
+    camera.far = far * 50;
+    camera.updateProjectionMatrix();
+    const box = this.box(), ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 2;
+    const lines = ease(since / LINES), colours = ease((since - LINES * 0.7) / COLOURS), paper = new THREE.Color(getComputedStyle(this.host).backgroundColor);
+    outlines.progress(lines, colours, paper);
+    this.ink.visible = colours >= 1;
+    const plan = ease((since - LINES * 0.7 - COLOURS) / PLAN);
+    this.trail.fade(plan, paper);
+    this.picture(camera, box, colours);
+    renderer.render(this.ink, camera);
+    this.marks.draw((link, point) => {
+      const { x, y, z } = this.links.get(link)!.localToWorld(new THREE.Vector3(...point)).project(camera);
+      return { x: ((x + 1) / 2) * this.size.w, y: ((1 - y) / 2) * this.size.h, z };
+    });
+    if (plan < 1) this.draw();
+  }
+  /** Draws the robot, which takes up `box`, on the floor. `dark` is how much of its shadow there is. */
+  private picture(camera: THREE.PerspectiveCamera, box: THREE.Box3, dark: number): void {
+    const { renderer, scene, squares, outlines } = this, area = this.around(box, camera), size = box.getSize(new THREE.Vector3()).length(), c = box.getCenter(new THREE.Vector3());
+    squares.lay(c.x, c.y, Math.max(size * 2, camera.position.distanceTo(c) * 1.1));
+    squares.visible = false;
+    outlines.find(renderer, scene, camera, area);
+    renderer.setClearColor("#000", 0);
+    renderer.clear();
+    this.shadows.draw(renderer, scene, camera, size / 42, dark);
+    squares.visible = this.squared;
+    renderer.render(scene, camera);
+    outlines.ink(renderer, area);
+  }
+  private squared = true;
+  /** The part of the picture a box lies in, with room for its outline. */
+  private around(box: THREE.Box3, camera: THREE.PerspectiveCamera): Area {
+    const { x: w, y: h } = this.renderer.getSize(new THREE.Vector2());
+    camera.updateMatrixWorld();
+    const at = corners(box).map((c) => c.applyMatrix4(camera.matrixWorldInverse));
+    if (at.some((c) => c.z > -camera.near)) return { x: 0, y: 0, w, h }; // the camera is in among it
+    for (const c of at) c.applyMatrix4(camera.projectionMatrix);
+    const clamp = (v: number, most: number) => Math.min(most, Math.max(0, v)), xs = at.map((c) => ((c.x + 1) / 2) * w), ys = at.map((c) => ((c.y + 1) / 2) * h);
+    const x = clamp(Math.min(...xs) - 4, w), y = clamp(Math.min(...ys) - 4, h);
+    return { x, y, w: clamp(Math.max(...xs) + 4, w) - x, h: clamp(Math.max(...ys) + 4, h) - y };
+  }
+  /** A small picture of the robot alone on its paper, for the list on the robot tab. With `drawn`, also the line it has drawn so far. */
+  portrait(width: number, height: number, drawn = false): string {
+    const box = this.box(), c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
+    const eye = new THREE.PerspectiveCamera(20, width / height, r, r * 20);
+    eye.up.set(0, 0, 1);
+    eye.position.copy(c).addScaledVector(FRONT, r * 6);
+    eye.lookAt(c);
+    eye.updateMatrixWorld(true);
+    // Zoom until the corners of its box just fit.
+    eye.zoom = 0.9 / Math.max(...corners(box).map((c) => { c.project(eye); return Math.max(Math.abs(c.x), Math.abs(c.y)); }));
+    eye.updateProjectionMatrix();
+    const { renderer, outlines, scene } = this, size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
+    outlines.progress(1, 1, new THREE.Color());
+    scene.background = new THREE.Color(this.paper);
+    this.squared = false;
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height);
+    this.picture(eye, box, 1);
+    this.ink.visible = true;
+    this.trail.planned.visible = false;
+    if (drawn) renderer.render(this.ink, eye);
+    this.trail.planned.visible = true;
+    const picture = renderer.domElement.toDataURL("image/png");
+    scene.background = null;
+    this.squared = true;
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(size.x, size.y);
+    this.draw();
+    return picture;
+  }
 }
 
 const corners = ({ min, max }: THREE.Box3) => [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => new THREE.Vector3(x, y, z))));
 
-/** Squares of 10 cm, a line every metre standing out. Drawn cell by cell: some graphics drivers drop long lines that pass behind the camera. */
-function floor(reach = 40): THREE.LineSegments {
-  const at: number[] = [], colors: number[] = [], bright = new THREE.Color("#767088"), dim = new THREE.Color("#454055");
-  for (let i = -reach; i <= reach; i++) for (let k = -reach; k < reach; k++) {
-    at.push(i / 10, k / 10, 0, i / 10, (k + 1) / 10, 0, k / 10, i / 10, 0, (k + 1) / 10, i / 10, 0);
-    for (let c = 0; c < 4; c++) colors.push(...(i % 10 ? dim : bright).toArray());
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true }));
-}
-
-function paint(color: Shape["color"]): THREE.MeshStandardMaterial {
+function paint(color: Shape["color"]): THREE.Material {
   const [r, g, b, a] = color ?? DEFAULT_COLOR;
-  return new THREE.MeshStandardMaterial({
-    color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace), opacity: a, transparent: a < 1, roughness: 0.55, side: THREE.DoubleSide,
-  });
+  return flat({ color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace), opacity: a });
 }
+/** The same look for a material that came with a 3D model. */
+const repaint = (m: THREE.Material) => flat(m as THREE.MeshPhongMaterial);
 function solid(shape: Shape): THREE.Mesh {
   const g = shape.geometry;
   const geometry = g.kind === "box" ? new THREE.BoxGeometry(...g.size)
-    : g.kind === "cylinder" ? new THREE.CylinderGeometry(g.radius, g.radius, g.length, 40).rotateX(Math.PI / 2) // URDF cylinders stand along z
+    : g.kind === "cylinder" ? new THREE.CylinderGeometry(g.radius, g.radius, g.length, 48).rotateX(Math.PI / 2) // URDF cylinders stand along z
     : g.kind === "sphere" ? new THREE.SphereGeometry(g.radius, 32, 20) : new THREE.BufferGeometry();
   return new THREE.Mesh(geometry, paint(shape.color));
 }
@@ -218,7 +351,7 @@ function painted(model: THREE.Object3D, shape: Shape): THREE.Object3D {
   copy.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     if (shape.color || !model.userData.coloured) o.material = paint(shape.color);
-    else o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+    else o.material = Array.isArray(o.material) ? o.material.map(repaint) : repaint(o.material);
   });
   return copy;
 }

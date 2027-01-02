@@ -1,5 +1,6 @@
 // The third tab: building a program out of snippets.
-import { $, count, h, icon, iconButton } from "../dom";
+import { $, count, h, iconButton } from "../dom";
+import { icon } from "../icons";
 import { SNIPPETS, type Values, answer, snippetById } from "../snippets";
 import { answersForm } from "./answers";
 import type { App } from "./app";
@@ -7,14 +8,9 @@ import { lessonLink } from "./lesson";
 
 export function programTab(app: App) {
   const { session, change } = app;
-  let added = false; // a step, just now
+  let had: number[] | null = null; // the steps that were here at the last drawing
 
-  function add(snippet: string, values: Values): void {
-    change((d) => { d.steps.push({ id: Math.max(0, ...d.steps.map((x) => x.id)) + 1, snippet, values }); });
-    added = true;
-  }
-
-  function programSection(found: string[][]) {
+  function programSection() {
     const edit = (i: number, key: string, v: Values[string]) => change((d) => answer(d.steps[i], key, v, session.ctx));
     const swap = (i: number, k: number) => change((d) => { [d.steps[i], d.steps[k]] = [d.steps[k], d.steps[i]]; });
     const unfit = SNIPPETS.filter((s) => s.unfit(session.ctx));
@@ -26,24 +22,23 @@ export function programTab(app: App) {
     });
     speed.value = String(Math.round(session.doc.speed * 100));
     return h("section", {}, h("h2", {}, "What should it do?"), h("p", { className: "soft" }, "Snippets run from top to bottom. Press play to watch."),
-      h("div", { className: "stack" },
-        !session.doc.steps.length && h("p", { className: "empty" }, "No steps yet. Add a snippet below and the robot will do it."),
+      h("div", { className: "rail" },
         ...session.doc.steps.map((step, i) => {
           const s = snippetById(step.snippet);
-          return h("div", { className: "step", id: `step-${i}` },
+          return h("div", { className: "step", id: `step-${i}` }, h("span", { className: "node" }, icon(s.icon)),
             h("div", { className: "row" }, h("h3", {}, `${i + 1}. ${s.title}`),
               iconButton(`step-up-${step.id}`, "up", `Move step ${i + 1} up`, () => swap(i, i - 1), { className: "quiet", disabled: i === 0 }),
               iconButton(`step-down-${step.id}`, "down", `Move step ${i + 1} down`, () => swap(i, i + 1), { className: "quiet", disabled: i === session.doc.steps.length - 1 }),
               iconButton(`step-x-${step.id}`, "close", `Remove step ${i + 1}`, () => change((d) => { d.steps.splice(i, 1); }), { className: "quiet" })),
-            answersForm(`s${step.id}`, step, session.ctx, (key, v) => edit(i, key, v)),
-            ...found[i].map((p) => h("p", { className: "bad" }, p)),
-            session.low.has(i) && h("p", { className: "bad" }, "Part of the robot goes through the floor in this step. A real or simulated one would get stuck."),
+            answersForm(`s${step.id}`, step, session.ctx, session.low.has(i), (key, v) => edit(i, key, v)),
             lessonLink(app, `how-step-${step.id}`, s));
         }),
-        h("h3", { className: "gap" }, "Add a snippet"),
-        ...SNIPPETS.filter((s) => !s.unfit(session.ctx)).map((s) => h("div", { className: "offer" },
-          h("button", { type: "button", id: `add-${s.id}`, className: "choice", onclick: () => add(s.id, s.defaults(session.ctx)) }, h("b", {}, icon("plus"), s.title), h("span", {}, s.blurb)),
-          lessonLink(app, `how-${s.id}`, s))),
+        h("div", { className: "end" }, h("span", { className: "node" }, icon("plus")), h("h3", {}, "Add a snippet"),
+          !session.doc.steps.length && h("p", { className: "empty" }, "No steps yet. Choose what the robot should do first."))),
+      h("div", { className: "offers" }, ...SNIPPETS.filter((s) => !s.unfit(session.ctx)).map((s) => h("div", { className: "offer" },
+        h("button", { type: "button", id: `add-${s.id}`, title: `Add ${s.title}`, onclick: () => app.add(s.id, s.defaults(session.ctx)) }, icon(s.icon), h("b", {}, s.title), h("span", {}, s.blurb)),
+        lessonLink(app, `how-${s.id}`, s)))),
+      h("div", { className: "stack" },
         unfit.length > 0 && h("details", {}, h("summary", {}, `${count(unfit.length, "snippet")} this robot can't use`),
           h("ul", {}, ...unfit.map((s) => h("li", {}, lessonLink(app, `how-${s.id}`, s, s.title), `: ${s.unfit(session.ctx)}`)))),
         h("label", { className: "check" }, h("input", { id: "repeat", type: "checkbox", checked: session.doc.repeat, onchange: (e: Event) => change((d) => { d.repeat = (e.target as HTMLInputElement).checked; }) }), "Repeat until stopped"),
@@ -53,15 +48,14 @@ export function programTab(app: App) {
   }
 
   return {
-    draw: (found: string[][]) => [programSection(found)],
-    /** Adds a step at the end. */
-    add,
-    /** Brings a step that was just added into view, once it's on the page. */
+    draw: () => [programSection()],
+    /** Brings a step that's new into view, once it's on the page. */
     drawn() {
-      if (added) $(`step-${session.doc.steps.length - 1}`)?.scrollIntoView({ block: "nearest", behavior: matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-      added = false;
+      const ids = session.doc.steps.map((s) => s.id), fresh = had ? ids.filter((id) => !had!.includes(id)) : [];
+      if (fresh.length === 1) $(`step-${ids.indexOf(fresh[0])}`).scrollIntoView({ block: "nearest", behavior: matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      had = ids;
     },
-    /** Marks the step being done. */
-    mark(now: number | null) { document.querySelectorAll("#panel .step[id^=step-]").forEach((el, i) => el.classList.toggle("now", i === now)); },
+    /** Marks the step being done, and the ones that are over. */
+    mark(now: number | null) { document.querySelectorAll("#panel .step").forEach((el, i) => { el.classList.toggle("now", i === now); el.classList.toggle("done", now !== null && i < now); }); },
   };
 }
