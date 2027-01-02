@@ -59,7 +59,7 @@ It prints whether each program finished and whether the joints followed. Look at
 
 ## The user's link
 
-https://claude.ai/artifact/UPZz6rrR16nXZeoMyRZASu is private to the user and has the app as of `3d83b6a`. To update it, publish `web/dist/index.html` as `index.html` to that artifact, keeping its other files: they are the nine robots it carries.
+https://claude.ai/artifact/UPZz6rrR16nXZeoMyRZASu is private to the user and has the app as of 2 January 2027, with the lessons and the redesign. To update it, publish `web/dist/index.html` as `index.html` to that artifact, keeping its other files: they are the nine robots it carries.
 
 ## Waiting for the user's answer
 

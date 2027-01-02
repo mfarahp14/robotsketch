@@ -34,6 +34,7 @@ a:hover { text-decoration-color: currentColor; }
 .bad { margin: 8px 0 0; color: var(--red); font-size: 14px; font-weight: 550; }
 code, pre, .names { font-variation-settings: "MONO" 1, "CASL" 0; }
 code { font-family: inherit; font-size: 0.94em; }
+pre code { font-size: inherit; }
 .icon { width: 20px; height: 20px; flex: none; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon .pen, .stick .pen { fill: var(--pen); stroke: none; }
 .now .icon .pen, [aria-current] .icon .pen { fill: currentColor; }
@@ -111,6 +112,8 @@ h1 b { font-weight: 800; font-variation-settings: "MONO" 0, "CASL" 1; letter-spa
 #stops { position: absolute; inset: calc(100% + 7px) 0 auto; margin: 0; padding: 0; list-style: none; pointer-events: none; }
 #stops li { position: absolute; }
 #stops span { display: grid; place-items: center; width: 18px; height: 18px; margin-left: -1px; border-radius: 9px; font-size: 12px; line-height: 1; font-weight: 700; }
+#stops .crowded:not(.now) { visibility: hidden; }
+#stops .now { z-index: 1; }
 #stops .now span { background: var(--pen); color: var(--sheet); }
 
 /* controls */
@@ -138,7 +141,7 @@ input[type=file] { display: none; }
 .field .bad { margin: 0; font-size: 13.5px; line-height: 1.35; }
 [aria-invalid=true], [aria-invalid=true]:hover { border-color: var(--red) !important; box-shadow: inset 0 0 0 1px var(--red); }
 .dial { display: grid; grid-template-columns: 1fr auto 26px; align-items: center; gap: 10px; }
-.dial > span:first-child { overflow-wrap: anywhere; }
+.dial > span:not([class]), h2, h3 { overflow-wrap: anywhere; }
 .stepper { display: flex; height: 44px; border: 1.5px solid var(--rim); border-radius: 12px; transition: border-color var(--quick) ease-out; }
 .stepper:hover { border-color: var(--ink); }
 .stepper > * { min-height: 0 !important; }
@@ -361,5 +364,6 @@ body.dropping #stage::after { content: "Drop the robot's files here"; position: 
   #source { max-height: 34svh; overflow-y: auto; }
   body.dropping #stage::after { inset: 10px; }
 }
+@media (max-height: 520px) and (min-width: 560px), (min-width: 861px) and (max-height: 800px) { #source { max-height: 50svh; overflow-y: auto; } } /* follows the line that's running by itself */
 @media (min-width: 1700px) { :root { --side: 468px; } .reading { --side: 680px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, :root { transition: none !important; animation: none !important; } }

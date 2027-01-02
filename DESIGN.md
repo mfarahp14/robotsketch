@@ -132,7 +132,7 @@ Dark ink and one blue pen, on white sheets and coloured paper.
 
 ### Primary
 
-- **Pen** (#2032ee): what the robot has done, and what you can act on. The line its hand draws, the part of the play bar behind the pen, steps that are done, the line of Python that's running, the part being moved, the main button, links and the focus ring.
+- **Pen** (#2032ee): what the robot has done, and what you can act on. The line its hand draws, the part of the play bar behind the pen, steps that are done, the line of Python that's running, the main button, links and the focus ring. The part being moved or pointed out on the robot is a lighter blue (#4a63ff), so that the ink on it still shows.
 
 ### Secondary
 
@@ -167,9 +167,9 @@ One variable font does everything. Its casual end (`CASL 1`) is the hand that sk
 - **Headline** (800, 25px, 1.15, casual): what a tab asks, such as "What should it do?". 34px for a lesson's title.
 - **Title** (750, 17px, 1.3, casual): a part of a tab, or a step. 21px in a lesson.
 - **Body** (450, 15px, 1.5, plain): everything you read. 16px at 1.6 in a lesson, in lines of at most 620px.
-- **Label** (550, 14px, plain): the name of a box. Explanations are 14px in soft ink.
-- **Button** (650, 15px, casual): also tabs and the names of robots.
-- **Code** (450, 13.5px, 1.62, monospaced): Python, commands, and every number that changes while you look at it.
+- **Label** (550, 14px, plain): the name of a box. Sizes and joints in a list are body text. Explanations are 14px in soft ink.
+- **Button** (650, 15px, casual): also tabs. The names of robots are 14px at 700.
+- **Code** (450, 13.5px, 1.62, monospaced): Python, commands (15px), and every number that changes while you look at it.
 
 ### Named Rules
 
@@ -205,7 +205,7 @@ Icons are drawn with one line, 2 wide on a 24 by 24 sheet, with round ends. An i
 ### Buttons
 
 Flat and quiet until they're needed.
-- **Shape:** softly rounded (12px), 44px high.
+- **Shape:** softly rounded (12px), 44px high. Small ones inside a step or a drawing are 30 to 36px.
 - **Ordinary:** ink on a tint of the paper, stronger under the pointer.
 - **Main:** white on pen, at most one in a section. Darker (#1422b8) under the pointer.
 - **Pressed:** moves down by 1px. A button held down to keep something moving turns pen blue.
@@ -214,7 +214,7 @@ Flat and quiet until they're needed.
 
 ### Boxes to type in
 
-White with a 1.5px rim, 12px corners and 44px high; the rim turns ink under the pointer. Exact values have a − and a + at either end, inside the same rim. A wrong value turns the rim red, with the reason in words below it.
+White with a 1.5px rim, 12px corners and 44px high; the rim turns ink under the pointer. Exact values have a − and a + at either end, inside the same rim. A wrong answer in a step turns the rim red, with the reason in words below it. A size or a joint position that's out of range goes back to what it was, and a message says why.
 
 ### Tabs
 

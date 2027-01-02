@@ -39,7 +39,7 @@ async function opened(browser, options = {}) {
   // Long enough for what's faded in, and then until the page has had time to draw, however busy the computer is.
   const settle = async () => { await page.waitForTimeout(150); await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); };
   await page.goto(url);
-  await page.waitForSelector("#play:enabled");
+  await page.waitForSelector("#play[aria-disabled=false]");
   return {
     page, errors, settle, count: (s) => page.locator(s).count(),
     /** Whether the page says this, within a few seconds. */
@@ -118,30 +118,34 @@ async function posing(browser) {
   await page.click("#pose-save"); await settle(); check("a pose without a name gets one", (await page.textContent("#pose-3")) === "pose 1" && (await page.getAttribute("#pose-name", "placeholder")) === "pose 2");
   await page.click("#undo"); await settle();
   check("a pose is saved", (await page.textContent("#pose-2")) === "wave hi");
-  await page.reload(); await page.waitForSelector("#play:enabled"); await tab("poses");
+  await page.reload(); await page.waitForSelector("#play[aria-disabled=false]"); await tab("poses");
   check("work survives a reload", (await count("#pose-2")) === 1);
   check("no errors while posing", !errors.length, errors);
 }
 
 async function programming(browser) {
-  const { page, errors, settle, count, tab, download } = await opened(browser);
+  const { page, errors, settle, told, count, tab, download } = await opened(browser);
+  const off = async (id) => (await page.getAttribute(id, "aria-disabled")) === "true";
   await page.keyboard.press("Space"); await page.waitForTimeout(400); check("the space bar plays", (await page.textContent("#play")) === "Pause"); await page.keyboard.press("Space"); await settle();
   await tab("program");
   await page.click("#play"); await page.waitForTimeout(700);
   check("playing marks the step", (await page.textContent("#play")) === "Pause" && (await count("#step-0.now")) === 1 && (await page.textContent("#doing")).startsWith("1. "));
-  await page.click("#play");
+  await page.click("#play"); await settle(); check("and pausing leaves it marked", (await count("#step-0.now")) === 1);
   await page.fill("#s2-end", "999"); await page.press("#s2-end", "Enter"); await settle();
-  check("a bad step stops playing and is counted on its tab", (await page.isDisabled("#play")) && (await count("#tab-program .count")) === 1);
-  await tab("export"); check("a bad step stops the ROS export", await page.isDisabled("#export-ros"));
-  await page.click("#undo"); await settle(); check("undo brings the export back", await page.isEnabled("#export-ros"));
+  check("a bad step stops playing and is counted on its tab", (await off("#play")) && (await count("#tab-program .count")) === 1);
+  await page.focus("#play"); await page.keyboard.press("Enter"); check("play says why it can't", await told("marked in red"));
+  await tab("export"); check("a bad step stops the ROS export", await off("#export-ros"));
+  await page.click("#undo"); await settle(); check("undo brings the export back", !(await off("#export-ros")));
   check("the project downloads", (await download("#export-ros")).name === "arm_robot.zip" && (await download("#export-urdf")).name === "arm.urdf");
-  await tab("program"); await page.click("#step-x-1"); await settle(); await page.click("#step-x-2"); await settle();
+  await tab("program"); await page.click("#step-x-1"); await settle();
+  check("removing a step hands the keyboard to what's next to it", await page.evaluate(() => /^step-/.test(document.activeElement.id)), await page.evaluate(() => document.activeElement.id));
+  await page.click("#step-x-2"); await settle();
   check("an empty program says so", (await count(".empty")) === 1);
   for (const id of ["move_joint", "scan", "pick_and_place"]) { await page.click(`#add-${id}`); await settle(); }
   await page.waitForTimeout(700);
   check("a step that's added comes into view", await page.evaluate(() => { const r = document.querySelector("#step-2").getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight - 100; }));
   check("no two controls share an id", await page.evaluate(() => { const ids = [...document.querySelectorAll("[id]")].map((e) => e.id); return new Set(ids).size === ids.length; }));
-  check("new steps are ready to play", await page.isEnabled("#play") && (await count("#panel .step .bad")) === 0);
+  check("new steps are ready to play", !(await off("#play")) && (await count("#panel .step .bad")) === 0);
 
   // a step can be undone with the keyboard too
   const many = await count("#panel .step"); await page.locator("h1").click(); await page.keyboard.press("Control+z"); await settle(); check("Ctrl+Z undoes", (await count("#panel .step")) === many - 1);
@@ -180,7 +184,7 @@ async function learning(browser) {
   await page.fill("#try-times", "4"); await page.press("#try-times", "Enter"); await settle();
   check("a changed blank changes the Python and the moves", (await page.textContent("#call")).includes("times=4") && (await count("#moves li")) === 9);
   await page.fill("#try-end", "999"); await page.press("#try-end", "Enter"); await settle();
-  check("a wrong one is explained and can't be added", (await count("#watch .bad")) === 1 && (await page.getAttribute("#lesson-add", "aria-disabled")) === "true" && await page.isDisabled("#play"));
+  check("a wrong one is explained and can't be added", (await count("#watch .bad")) === 1 && (await page.getAttribute("#lesson-add", "aria-disabled")) === "true" && (await page.getAttribute("#play", "aria-disabled")) === "true");
   await page.focus("#lesson-add"); await page.keyboard.press("Enter"); await settle(); check("not even by pressing it", (await count("#lesson")) === 1);
   await page.click("#show-0"); await settle();
   check("a task can be shown", (await page.textContent("#call")).includes("times=5") && (await page.textContent("#play")) === "Pause" && (await count(".see")) === 1);
@@ -245,7 +249,7 @@ async function importing(browser) {
 
 async function onPhone(browser) {
   const phone = await browser.newPage({ viewport: { width: 375, height: 740 } });
-  await phone.goto(url); await phone.waitForSelector("#play:enabled");
+  await phone.goto(url); await phone.waitForSelector("#play[aria-disabled=false]");
   const inSight = (id) => phone.evaluate((id) => { const r = document.querySelector(id).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.width > 0; }, id);
   for (const id of ["robot", "poses", "program", "export"]) {
     await phone.click(`#tab-${id}`); await phone.waitForTimeout(100);

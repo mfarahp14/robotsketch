@@ -1,4 +1,4 @@
-import { NOWHERE, type Snippet, elsewhere, needsJoint, seconds, times } from "./types";
+import { NO_OTHER_POSE, type Snippet, elsewhere, needsJoint, seconds, times } from "./types";
 
 export const playSequence: Snippet = {
   id: "play_sequence", title: "Play a sequence", blurb: "Move through several saved poses in order",
@@ -33,7 +33,7 @@ export const playSequence: Snippet = {
     ],
     example: (ctx) => {
       const away = elsewhere(ctx), names = Object.keys(ctx.poses);
-      return away.length ? away.map((there) => ({ steps: [["play_sequence", { poses: [there, ...names.filter((name) => name !== there).slice(0, 1)], seconds: 2, times: 1 }]] })) : NOWHERE;
+      return away.length ? away.map((there) => ({ steps: [["play_sequence", { poses: [there, ...names.filter((name) => name !== there).slice(0, 1)], seconds: 2, times: 1 }]] })) : NO_OTHER_POSE;
     },
     tasks: [
       { ask: "Go round three times.", solve: () => [{ times: 3 }], see: "One number changed, and the first loop does the rest." },

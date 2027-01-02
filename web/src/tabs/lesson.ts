@@ -52,11 +52,11 @@ export function lessonPage(app: App) {
       return [h("dt", {}, h("code", {}, `robot.${name}`)), h("dd", {}, ...worded(does), ros && " In ROS, that's the job of the ", ros && h("a", { id: `ros-${name}`, href: ros.url, target: "_blank", rel: "noopener" }, ros.name), ros && ".")];
     })));
 
-  function moving({ session: { doc: { speed } }, moves }: Example) {
+  function moving({ session: { doc: { speed } }, moves, why }: Example) {
     return h("section", {}, h("h3", {}, "Move by move"),
       moves.length ? h("ol", { id: "moves", tabindex: 0, "aria-label": "What the robot does, move by move" }, ...moves.map((m) =>
         h("li", {}, h("span", {}, m.says), h("span", { className: "time" }, m.late && h("s", { "aria-label": `not ${m.asked} seconds` }, `${m.asked.toFixed(1)} s`), ` ${m.seconds.toFixed(1)} s`)))) : h("p", { className: "soft" }, "First put right what's marked in red above."),
-      moves.some((m) => m.late) && h("p", { className: "soft" }, `The time you asked for is crossed out. It's faster than the top speed on the Program tab allows, which is now ${Math.round(speed * 100)}% of what this robot can do.`));
+      moves.some((m) => m.late) && h("p", { className: "soft" }, `The time you asked for is crossed out. ${why ? "This robot is kept to" : "It's faster than the top speed on the Program tab allows, which is now"} ${Math.round(speed * 100)}% of what it can do.`));
   }
 
   function practising(example: Example) {

@@ -196,6 +196,7 @@ export class Viewer {
   plan({ times, limbs, way, size }: Trace): void {
     this.times = times;
     this.trail.show(limbs, way, times, size / 28);
+    this.air = way ? [] : this.trail.air;
   }
   /** Moves the lines to where the robot starts its next round. */
   linesFrom(lap: Place): void {
@@ -208,13 +209,17 @@ export class Viewer {
     const box = new THREE.Box3().setFromObject(this.body);
     return box.isEmpty() ? box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1)) : box;
   }
-  /** Shows the whole robot, from where it's being looked at, or from the front for a new one. */
+  /** The line it draws through the air, which belongs in the picture with it. Not for one that drives, as it leaves that behind. */
+  private air: THREE.Vector3[] = [];
+  /** Shows the whole robot and its line, from where it's being looked at, or from the front for a new one. */
   fit(fresh = false): void {
-    const box = this.box(), centre = box.getCenter(new THREE.Vector3()), back = fresh ? FRONT.clone() : this.camera.position.clone().sub(this.controls.target).normalize();
+    const box = this.box(), robot = corners(box), back = fresh ? FRONT.clone() : this.camera.position.clone().sub(this.controls.target).normalize();
+    const centre = box.getCenter(new THREE.Vector3()).lerp(box.setFromPoints([...robot, ...this.air]).getCenter(new THREE.Vector3()), 0.5); // between the robot's middle and that of it all
     const right = new THREE.Vector3().crossVectors(this.camera.up, back).normalize(), up = new THREE.Vector3().crossVectors(back, right);
-    // Far enough back for every corner of its box to fit the open part of the view, with room to move.
-    const half = (Math.tan((this.camera.fov * Math.PI) / 360) * 0.7) / this.size.h, tall = half * this.open.h, wide = half * this.open.w;
-    const distance = Math.max(0.05, ...corners(box).map((c) => { c.sub(centre); return c.dot(back) + Math.max(Math.abs(c.dot(up)) / tall, Math.abs(c.dot(right)) / wide); }));
+    // Far enough back for every corner of its box to fit the open part of the view with room to move, and its line with a little less.
+    const half = Math.tan((this.camera.fov * Math.PI) / 360) / this.size.h, tall = half * this.open.h, wide = half * this.open.w;
+    const far = (points: THREE.Vector3[], room: number) => points.reduce((most, p) => { const c = p.clone().sub(centre); return Math.max(most, c.dot(back) + Math.max(Math.abs(c.dot(up)) / tall, Math.abs(c.dot(right)) / wide) / room); }, 0.05);
+    const distance = Math.max(far(robot, 0.7), far(this.air, 0.9));
     this.controls.target.copy(centre);
     this.camera.position.copy(centre).addScaledVector(back, distance);
     this.controls.update();
@@ -224,13 +229,13 @@ export class Viewer {
   /** Whether the view steps back when the robot outgrows it. Stops once someone zooms or slides the view themselves. */
   private follows = true;
   private look(): void { if (this.follows && this.outgrown()) this.fit(); else this.draw(); }
-  /** Whether the robot is about to leave the open part of the view. */
+  /** Whether the robot or its line is about to leave the open part of the view. */
   private outgrown(): boolean {
     const box = new THREE.Box3().setFromObject(this.body), { x, y, w, h } = this.open;
     if (box.isEmpty()) return false;
     this.camera.updateMatrixWorld();
-    return corners(box).some((c) => {
-      c.project(this.camera);
+    return [...corners(box), ...this.air].some((p) => {
+      const c = p.clone().project(this.camera);
       const across = ((c.x + 1) / 2) * this.size.w - x, up = ((c.y + 1) / 2) * this.size.h - y;
       return Math.min(across, w - across) < w * 0.025 || Math.min(up, h - up) < h * 0.025;
     });

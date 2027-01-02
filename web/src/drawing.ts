@@ -172,6 +172,8 @@ export class Trail extends THREE.Group {
   /** How clearly the lines it has yet to draw can be seen, from 0 to 1. */
   fade(much: number): void { this.ahead.opacity = much; }
   private point = 0;
+  /** Every point of the lines through the air, drawn or not, where they are in the scene. */
+  get air(): THREE.Vector3[] { return this.limbs.flatMap((l) => l.map((p) => new THREE.Vector3(...p).applyMatrix4(this.matrix))); }
   /** What the limbs have drawn so far. */
   get drawn(): THREE.Vector3[] { return this.limbs.flatMap((l) => l.slice(0, this.point + 1).map((p) => new THREE.Vector3(...p))); }
   /** Inks every line up to this point. */

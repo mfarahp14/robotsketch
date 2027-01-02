@@ -1,6 +1,6 @@
 import type { Move } from "../motion";
 import { tidyShown, fromShown, restOf, toShown } from "../robot";
-import { type Context, NOWHERE, type Poses, type Snippet, byName, elsewhere, partWay, rangeOf, seconds, tidyIn } from "./types";
+import { type Context, NO_OTHER_POSE, type Poses, type Snippet, byName, elsewhere, partWay, rangeOf, seconds, tidyIn } from "./types";
 
 /** The joint that looks most like a gripper: by its name, or else a last one that slides a few centimetres at most. */
 const gripperOf = ({ joints }: Context) => joints.findLast((j) => /grip|jaw|finger|claw|thumb/i.test(`${j.name} ${j.child}`))
@@ -74,7 +74,7 @@ export const pickAndPlace: Snippet = {
     example: (ctx, chosen) => {
       const grip = gripperOf(ctx) ?? byName(ctx, chosen?.joint), names = Object.keys(ctx.poses), away = elsewhere(ctx), v = pickAndPlace.defaults(ctx);
       if (!grip) return "None of its joints looks like a gripper. If one is, choose it in a step of your own and open this page from there.";
-      if (!away.length) return NOWHERE;
+      if (!away.length) return NO_OTHER_POSE;
       const jaws = { joint: grip.name, open: partWay(grip, 0.8), closed: partWay(grip, 0.2) };
       if (names.length > 2) return [{ steps: [["pick_and_place", { ...v, ...jaws }]] }];
       // With fewer than three poses it would go where it already is, so the one in between is made up.

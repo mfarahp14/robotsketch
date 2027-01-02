@@ -56,7 +56,8 @@ const app: App = {
     stage.pose();
     if (example) return lesson.mark(example);
     poses.moved();
-    for (const t of [program, exporting]) t.mark(player.playing ? player.step : null);
+    const { strayed, now, total, step } = player, { steps } = session.doc;
+    for (const t of [program, exporting]) t.mark(strayed || !now || !total ? null : now < total ? step : steps.length); // at the end they're all done
   },
   replan() {
     stage.follow();
@@ -118,6 +119,13 @@ const byAddress = () => { const id = lessonAt(location.hash); if (id) app.read(i
 interface Spot { down: number; page: number | null; open: (string | null)[]; focus: string; /** Scrolls to that control if it's out of sight. */ reveal?: boolean }
 const spot = (): Spot => ({ down: $("panel").scrollTop, page: scrollY, open: [...document.querySelectorAll("#panel details[open] > summary")].map((s) => s.textContent), focus: document.activeElement?.id ?? "" });
 const top = (focus: string): Spot => ({ down: 0, page: null, open: [], focus });
+/** The controls of the panel in order, apart from boxes to type in: getting the focus by surprise would open a phone's keyboard. */
+const controls = () => [...document.querySelectorAll<HTMLElement>("#panel :is(button, select, summary, a)[id]")].map((el) => el.id);
+/** The control with the focus, or its nearest neighbour if it's gone or can't be used any more, as when a step was removed. */
+function nearest(focus: string, were: string[]): string {
+  const at = were.indexOf(focus), usable = (id: string) => { const el = $(id); return !!el && !el.matches(":disabled"); };
+  return at < 0 || usable(focus) ? focus : [...were.slice(at), ...were.slice(0, at).reverse()].find(usable) ?? focus;
+}
 /** Where the next drawing puts them, if they're not to stay where they are. */
 let next: Spot | null = null;
 
@@ -168,7 +176,7 @@ function render(): void {
 function draw(): void {
   if (!queued || pointerDown) return;
   queued = false;
-  const { down, page, open, focus, reveal } = next ?? spot(), elsewhere = !!next, typed = $<HTMLInputElement>("pose-name")?.value ?? "", found = session.problems;
+  const { down, page, open, focus: last, reveal } = next ?? spot(), elsewhere = !!next, were = controls(), typed = $<HTMLInputElement>("pose-name")?.value ?? "", found = session.problems;
   next = null;
   document.title = `${example?.snippet.title ?? session.title} · Robotsketch`;
   $("loading").replaceChildren(...robots.progress());
@@ -181,6 +189,7 @@ function draw(): void {
   if (page !== null) scrollTo(0, page);
   else scrollBy(0, Math.min(0, $("panel").getBoundingClientRect().top - $("tabs").getBoundingClientRect().bottom)); // to the panel's top, under the 3D view and the tabs
   if ($("pose-name")) $<HTMLInputElement>("pose-name").value = typed;
+  const focus = nearest(last, were);
   if (focus) $(focus)?.focus({ preventScroll: !reveal });
   if (elsewhere && focus && document.activeElement?.id !== focus) $(`tab-${tab}`).focus({ preventScroll: true });
   if (!example && tab === "program") program.drawn();

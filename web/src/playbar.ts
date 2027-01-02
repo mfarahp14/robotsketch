@@ -1,6 +1,6 @@
 // The play bar: the whole program as one line along time. It lies flat where the robot holds still and rises where it
 // moves, higher the closer a joint gets to its top speed. The pen runs along it, as it does in the 3D view.
-import { $, h } from "./dom";
+import { $, h, notify } from "./dom";
 import { icon } from "./icons";
 import { type Segment, haste } from "./motion";
 import type { Playable } from "./player";
@@ -26,9 +26,26 @@ export function playBar(act: () => Act, { play, stop, seek }: Controls) {
     for (const v of views) { v.setAttribute("viewBox", `0 0 ${total || 1} 1`); v.innerHTML = total ? `<path class="land" d="${d}"/><path class="edge" d="${d}"/>` : `<path class="edge" d="M0 1H1"/>`; }
     const starts = Array.from({ length: steps }, (_, i) => segments.find((s) => s.step === i)?.start).map((t, i) => [t, i] as const).filter((x) => x[0] !== undefined);
     $("stops").replaceChildren(...starts.map(([t, i]) => h("li", { style: `left:${(t! / total) * 100}%`, "data-step": i }, h("span", {}, String(i + 1)))));
+    thin();
   }
 
-  $("play").onclick = () => (act().player.playing ? stop() : play());
+  /** Leaves out numbers that would run into the one before. */
+  function thin(): void {
+    const wide = $("line").clientWidth;
+    let last = -Infinity;
+    for (const el of $("stops").children) {
+      const x = (parseFloat((el as HTMLElement).style.left) / 100) * wide, crowded = wide > 0 && x - last < 20;
+      el.classList.toggle("crowded", crowded);
+      if (!crowded) last = x;
+    }
+  }
+  if ("ResizeObserver" in globalThis) new ResizeObserver(thin).observe($("line"));
+
+  $("play").onclick = () => {
+    const { player, steps } = act();
+    if (!player.total) return notify(steps ? "First put right what's marked in red." : "Add a step to the program first.");
+    if (player.playing) stop(); else play();
+  };
   const time = $<HTMLInputElement>("time");
   time.oninput = () => seek(Number(time.value));
 
@@ -39,7 +56,8 @@ export function playBar(act: () => Act, { play, stop, seek }: Controls) {
       if (segments !== drawn) draw(segments, total, program, steps);
       const word = playing ? "Pause" : "Play";
       if (word !== showing) $("play").replaceChildren(icon(playing ? "pause" : "play"), showing = word);
-      $<HTMLButtonElement>("play").disabled = time.disabled = !total;
+      time.disabled = !total;
+      $("play").setAttribute("aria-disabled", String(!total)); // it keeps its place for the keyboard, and says why
       time.max = String(total || 1);
       time.value = String(now);
       time.setAttribute("aria-valuetext", `${now.toFixed(1)} of ${total.toFixed(1)} seconds`);

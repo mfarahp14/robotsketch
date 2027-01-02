@@ -106,7 +106,7 @@ export function robotTab(app: App) {
   let sought = "", soughtKind = "";
   function librarySection() {
     const rows = real.map((r) => {
-      const row = h("li", {}, h("button", { type: "button", id: `real-${r.id}`, className: "tile real", onclick: () => attempt(() => openReal(r)) },
+      const row = h("li", {}, h("button", { type: "button", id: `real-${r.id}`, className: "tile real", "aria-pressed": r === realOpen(), onclick: () => attempt(() => openReal(r)) },
         realShot(r), h("b", {}, r.title), h("span", {}, r.maker ?? ""), h("span", {}, `${count(r.joints, "joint")}, ${(r.bytes / 1e6).toFixed(r.bytes < 1e6 ? 1 : 0)} MB`)));
       return { r, row, text: `${r.title} ${r.maker ?? ""} ${r.id} ${KINDS[r.kind]}`.toLowerCase() };
     });

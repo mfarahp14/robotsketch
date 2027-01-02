@@ -1,4 +1,4 @@
-import { NOWHERE, type Snippet, elsewhere, needsJoint, seconds, tooFast } from "./types";
+import { NO_OTHER_POSE, type Snippet, elsewhere, needsJoint, seconds, tooFast } from "./types";
 
 export const goToPose: Snippet = {
   id: "go_to_pose", title: "Go to a pose", blurb: "Move every joint to a pose you saved",
@@ -24,7 +24,7 @@ export const goToPose: Snippet = {
       "Waits until they're all there. Only then does the next step begin.",
     ],
     code: [["robot.move_to(robot.pose(pose), seconds)", "One line does it all: look the pose up, then send every joint in it on its way."]],
-    example: (ctx) => { const there = elsewhere(ctx); return there.length ? there.map((pose) => ({ steps: [["go_to_pose", { pose, seconds: 2 }]] })) : NOWHERE; },
+    example: (ctx) => { const there = elsewhere(ctx); return there.length ? there.map((pose) => ({ steps: [["go_to_pose", { pose, seconds: 2 }]] })) : NO_OTHER_POSE; },
     tasks: [
       { ask: "Take twice as long over it.", solve: (v) => [{ seconds: (v.seconds as number) * 2 }], see: "The joints still start and stop together. They all just go slower." },
       { ask: "Ask for the whole move in 0.1 seconds. Does the robot manage it?", solve: () => [{ seconds: 0.1 }], see: tooFast },

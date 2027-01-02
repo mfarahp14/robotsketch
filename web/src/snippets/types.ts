@@ -74,7 +74,7 @@ export interface Timed { seconds: number; asked: number; late: boolean }
 /** What to see when a task asks for more speed than there is. */
 export const tooFast = (moves: Timed[]) => {
   const late = moves.find((m) => m.late);
-  return late ? `No: it takes ${late.seconds.toFixed(1)} seconds. Nothing goes faster than the top speed on the Program tab.` : null;
+  return late ? `No: it takes ${late.seconds.toFixed(1)} seconds. Nothing goes faster than this robot's top speed allows.` : null;
 };
 /** A scene for each of the first joints, since one that lies near the floor may not have room to move. */
 export const withAnyJoint = (ctx: Context, scene: (j: DrivenJoint) => Scene): Scene[] => ctx.joints.slice(0, 8).map(scene);
@@ -96,7 +96,7 @@ export function shownLimits(j: DrivenJoint): { min: number; max: number; step: n
     step: 1 / k, unit: unitOf(j),
   };
 }
-export const NOWHERE = "It has no saved pose away from where it starts. You can make one on the Poses tab.";
+export const NO_OTHER_POSE = "It has no saved pose away from where it starts. You can make one on the Poses tab.";
 /** The saved poses that aren't where the robot starts, so that going there is something to see. */
 export const elsewhere = (ctx: Context) => Object.keys(ctx.poses).filter((name) => ctx.joints.some((j) => {
   const start = toShown(j, restOf(j)), { min, max } = shownLimits(j);

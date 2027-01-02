@@ -77,7 +77,7 @@ export function posesTab(app: App) {
         live(v);
       };
       gauges[i].show(player.positions[j.name]);
-      const row = h("div", { className: "dial measured" }, gauges[i].view, h("span", {}, j.name),
+      const row = h("div", { className: "dial measured" }, gauges[i].view, h("span", {}, ...j.name.split(/(?<=_)/).flatMap((part, k) => (k ? [h("wbr"), part] : [part]))), // long names break between words
         stepper(`hand-${i}`, `${j.name} in ${j.type === "prismatic" ? "metres" : "degrees"}`, angleNow(j), range, j.type === "prismatic" ? 0.005 : 1, { live, set }),
         h("span", { className: "unit" }, unitOf(j)));
       pointOut(row, j.child, () => rangeMark(robot, measures, j));
