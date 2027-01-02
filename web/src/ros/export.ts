@@ -5,6 +5,7 @@ import { type Assets, findAsset } from "../assets";
 import { limbsOf, spaceOf, standing } from "../stance";
 import { type Wheels, findWheels } from "../wheels";
 import { collidable } from "../meshes";
+import { PAPERS, rgb } from "../paper";
 import type { Measures } from "../solids";
 import { edit, n } from "../urdf-edit";
 import { type DrivenJoint, type Robot, drivenJoints, restOf, toShown } from "../robot";
@@ -22,7 +23,8 @@ import viewRviz from "./view.rviz?raw";
 /** What the 3D views should look at, at rest. */
 interface View { centre: Vector3; size: number }
 
-export interface Project { robot: Robot; assets: Assets; measures: Measures; fixed: boolean; poses: Poses; steps: Step[]; repeat: boolean; speed: number }
+/** `paper` is the colour the robot is drawn on, which ROS's 3D view takes over. */
+export interface Project { robot: Robot; assets: Assets; measures: Measures; fixed: boolean; poses: Poses; steps: Step[]; repeat: boolean; speed: number; paper?: string }
 
 /** ROS package names allow lowercase letters, digits and single underscores. The suffix
  *  also keeps the name clear of Python keywords and existing packages. */
@@ -303,7 +305,7 @@ export function rosWorkspace(p: Project): Map<string, string | Uint8Array> {
   const fill = (s: string) => s.replaceAll("__PACKAGE__", pkg).replaceAll("__ROOT__", () => lit(root)).replaceAll("__STILL__", () => (wheels ? "odom" : lit(root)))
     .replaceAll("__CELLS__", wheels ? "200" : "20").replaceAll("__FLOOR__", p.fixed ? "0" : n(-standing(p.robot, p.measures, false)))
     .replaceAll("__DRIVING__", wheels ? drivingMd : "").replaceAll("__EXAMPLES__", () => examples.map(([code, says]) => `    ${code.padEnd(44)} # ${says}`).join("\n"))
-    .replaceAll("__HEIGHT__", n(height)).replaceAll("__CAMERA__", camera).replaceAll("__DISTANCE__", n(away)).replaceAll("__FOCUS__", `{X: ${n(c.x)}, Y: ${n(c.y)}, Z: ${n(c.z)}}`).replaceAll("__TITLE__", pkg);
+    .replaceAll("__HEIGHT__", n(height)).replaceAll("__CAMERA__", camera).replaceAll("__DISTANCE__", n(away)).replaceAll("__FOCUS__", `{X: ${n(c.x)}, Y: ${n(c.y)}, Z: ${n(c.z)}}`).replaceAll("__TITLE__", pkg).replaceAll("__PAPER__", rgb(p.paper ?? PAPERS.sky).join("; "));
   const ws = `${pkg}_ws`, src = `${ws}/src/${pkg}`, code = `${src}/${pkg}`;
   const files = new Map<string, string | Uint8Array>([
     [`${ws}/README.md`, fill(readmeTemplate)],

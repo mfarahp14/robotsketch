@@ -248,9 +248,10 @@ export class Outlines {
         else {
           // A new robot is drawn first and coloured in after, both from the floor up, the colour in strokes like a marker's.
           float stroke = fract(sin(floor((p.x - p.y * 0.5) / (22.0 * fine)) * 12.9898) * 43758.5453);
-          a *= 1.0 - smoothstep(-0.02, 0.02, at.y - stage.x * 1.1);
-          float bare = side(p).a * smoothstep(-0.01, 0.01, at.y - stage.y * 1.5 + stroke * 0.4);
-          gl_FragColor = vec4(mix(paper, ink, a), max(a, bare));
+          a *= 1.0 - smoothstep(-0.04, 0.0, at.y - stage.x);
+          float bare = side(p).a * step(at.y, stage.x) * smoothstep(-0.01, 0.01, at.y - stage.y * 1.5 + stroke * 0.4);
+          float both = a + bare * (1.0 - a); // ink over paper over the robot
+          gl_FragColor = vec4((ink * a + paper * bare * (1.0 - a)) / max(both, 0.001), both);
         }
         #include <colorspace_fragment>
       }`,
@@ -288,9 +289,11 @@ export class Outlines {
   }
   /** How far along a new drawing is: its lines, then its colours, each from 0 to 1. */
   progress(lines: number, colours: number, paper: THREE.Color): void {
-    this.pen.uniforms.stage.value.set(lines, colours);
+    this.pen.uniforms.stage.value.set(lines * 1.05, colours);
     this.pen.uniforms.paper.value.copy(paper);
   }
+  /** How high in this part of the picture there are lines by now. Above that, a new robot isn't there yet. */
+  reached({ y, h }: Area): number { return y + h * this.pen.uniforms.stage.value.x; }
   /** Draws the edges on top of the picture, where they were found. */
   ink(renderer: THREE.WebGLRenderer, { x, y, w, h }: Area): void {
     const all = renderer.getSize(new THREE.Vector2());

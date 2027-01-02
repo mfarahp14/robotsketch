@@ -282,7 +282,17 @@ export class Viewer {
     renderer.clear();
     this.shadows.draw(renderer, scene, camera, size / 42, dark);
     squares.visible = this.squared;
+    const high = outlines.reached(area);
+    if (high < area.y + area.h) {
+      this.body.visible = false;
+      renderer.render(scene, camera);
+      this.body.visible = true;
+      squares.visible = false;
+      renderer.setScissor(0, 0, this.size.w, high);
+      renderer.setScissorTest(true);
+    }
     renderer.render(scene, camera);
+    renderer.setScissorTest(false);
     outlines.ink(renderer, area);
   }
   private squared = true;

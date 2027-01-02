@@ -18,7 +18,7 @@ function command(id: string, what: string, text: string) {
 /** Downloads a file and says what it's called, as some browsers do it without a word. */
 async function download(name: string, data: string | Uint8Array) { await save(name, data); notify(`Downloading ${name}`); }
 
-export function exportTab({ session }: App) {
+export function exportTab({ session, viewer }: App) {
   let calls: number[] = []; // the line of Python that does each step
 
   function draw(found: string[][]) {
@@ -29,7 +29,7 @@ export function exportTab({ session }: App) {
       h("section", {}, h("h2", {}, "Take it to ROS 2"),
         h("p", { className: "soft" }, "You get a project that builds and runs with one command, with pretend motors or in the Gazebo physics simulator. Needs ROS 2 Jazzy."),
         h("div", { className: "row gap" },
-          button("export-ros", "Export ROS 2 project", () => download(`${pkg}.zip`, zip(rosWorkspace({ robot, assets, measures, fixed, poses, steps, repeat, speed }))), { className: "main", disabled: blocked || !session.canMove }, "out"),
+          button("export-ros", "Export ROS 2 project", () => download(`${pkg}.zip`, zip(rosWorkspace({ robot, assets, measures, fixed, poses, steps, repeat, speed, paper: viewer?.paper }))), { className: "main", disabled: blocked || !session.canMove }, "out"),
           button("export-urdf", "Export URDF", () => download(`${robot.name.replace(/[^\w-]+/g, "_")}.urdf`, robot.xml))),
         session.findings.some((f) => f.level === "breaks") && h("p", { className: "bad" }, "The check-up found problems that will show up in Gazebo."),
         blocked && h("p", { className: "bad" }, "Fix the steps marked in red before exporting to ROS 2."),

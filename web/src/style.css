@@ -302,7 +302,7 @@ pre { margin: 10px 0 18px; padding: 12px 0; border-radius: 14px; background: var
 .see { margin: 10px 0 0; font-weight: 600; }
 
 /* over the drawing */
-#name { position: absolute; left: calc(var(--side) + var(--edge) + 30px); right: 150px; top: 22px; margin: 0; color: var(--ink); font-size: 14px; pointer-events: none; }
+#name { position: absolute; left: calc(var(--side) + var(--edge) + 30px); right: 150px; top: 22px; margin: 0; color: var(--ink); font-size: 14px; text-shadow: 0 0 4px var(--paper), 0 0 4px var(--paper), 0 0 4px var(--paper); /* the drawing may pass behind it */ pointer-events: none; }
 #name b { display: block; font-size: clamp(30px, 2.7vw, 46px); line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; font-variation-settings: "MONO" 0, "CASL" 1; overflow-wrap: anywhere; }
 #loading:not(:empty) { position: absolute; right: var(--edge); top: 76px; display: flex; align-items: center; gap: 14px; padding: 0 0 0 16px; border-radius: 12px; background: linear-gradient(var(--pen), var(--pen)) left bottom / calc(var(--part, 0) * 100%) 4px no-repeat var(--sheet); font-weight: 600; overflow: hidden; }
 #notice { position: fixed; z-index: 3; left: calc(50% + (var(--side) + var(--edge)) / 2); bottom: calc(var(--bar) + 8px); transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100vw - 32px)); padding: 13px 20px; border-radius: 14px; background: var(--ink); color: #fff; font-weight: 550; overflow-wrap: anywhere; pointer-events: none; }

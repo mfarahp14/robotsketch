@@ -8,6 +8,8 @@ Visualization Manager:
       Name: Grid
       Enabled: true
       Cell Size: 0.1
+      Color: 26; 29; 66
+      Alpha: 0.15
       Plane Cell Count: __CELLS__
       Offset:
         X: 0
@@ -25,7 +27,7 @@ Visualization Manager:
         History Policy: Keep Last
   Global Options:
     Fixed Frame: __STILL__
-    Background Color: 48; 48; 52
+    Background Color: __PAPER__
   Tools:
     - Class: rviz_default_plugins/MoveCamera
   Views:

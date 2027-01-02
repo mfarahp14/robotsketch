@@ -136,7 +136,7 @@ Dark ink and one blue pen, on white sheets and coloured paper.
 
 ### Secondary
 
-- **Papers** (sky #a7e3f4, mint #abf0cd, butter #fde68a, apricot #ffc99f, lilac #d8c9fb, rose #fec5ca): the page behind the drawing. `paper.ts` picks the one that sets the robot's own colours off best, and a robot keeps its paper. All six are equally light, so ink and pen read the same on every one.
+- **Papers** (sky #a7e3f4, mint #abf0cd, butter #fde68a, apricot #ffc99f, lilac #d8c9fb, rose #fec5ca): the page behind the drawing. `paper.ts` picks the one that sets the robot's own colours off best, and a robot keeps its paper, in the exported project's RViz window too. All six are equally light, so ink and pen read the same on every one.
 - **Tints of the paper**: what you can press on a white sheet is 30% paper (`--wash`), 62% under the pointer (`--wash-more`). What you can press on the paper itself is paper with 45% white (`--veil`).
 
 ### Neutral

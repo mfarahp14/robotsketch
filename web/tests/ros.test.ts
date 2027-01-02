@@ -123,10 +123,14 @@ describe("ROS export", () => {
     <collision><geometry><box size="1 1 0.2"/></geometry></collision></link>${[1, 2, 3, 4].map((i) => `<link name="l${i}"/><joint name="j${i}" type="revolute">
     <parent link="body"/><child link="l${i}"/><axis xyz="0 1 0"/><limit lower="-1" upper="1" velocity="1" effort="9"/></joint>`).join("")}
     <gazebo><plugin filename="libgazebo_ros2_control.so" name="gazebo_ros2_control"/></gazebo></robot>`;
-  const exported = (xml: string, fixed: boolean) => {
-    const robot = parseUrdf(xml), files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed, poses: {}, steps: [], repeat: false, speed: 1 });
+  const exported = (xml: string, fixed: boolean, paper?: string) => {
+    const robot = parseUrdf(xml), files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed, poses: {}, steps: [], repeat: false, speed: 1, paper });
     return (path: string) => files.get(`q_robot_ws/src/q_robot/${path}`) as string;
   };
+  it("puts the robot on its own paper in ROS's 3D view too", () => {
+    expect(exported(quad, true, "#fde68a")("config/view.rviz")).toContain("Background Color: 253; 230; 138\n");
+    expect(exported(quad, true)("config/view.rviz")).toMatch(/Background Color: \d+; \d+; \d+\n/); // a browser without 3D graphics has no paper to go by
+  });
 
   it("stands a free robot on the ground and bolts a fixed one to it", () => {
     expect(looksFixed(parseUrdf(quad))).toBe(false);
