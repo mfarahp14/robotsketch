@@ -3,6 +3,7 @@
 # Usage, from web/:  bash tests/gazebo/run.sh arm rover fetch     (preset or library ids; none means all of them)
 # Prints: id, exit code (0 = the program finished), then followed / strayed / hardly moved. Finishing isn't enough:
 # a joint that strayed more than 0.1 rad or m, even for a moment, was not under control.
+# For a program that picks something up it says whether the block went along, and where it ended.
 # For a robot that drives it also says how far from the right place it ended up, which its wheels can't tell.
 export HERE=$(cd "$(dirname "$0")" && pwd) OUT=${OUT:-$(mktemp -d)} SECONDS_EACH=${SECONDS_EACH:-150}
 echo "projects and logs: $OUT"
@@ -15,9 +16,10 @@ one() {
   export ROS_DOMAIN_ID=$2 GZ_PARTITION=p$2 GZ_IP=127.0.0.1
   python3 "$HERE/watch.py" "$OUT/$1/followed.txt" & watcher=$!
   if [ -f "$OUT/$1/place.txt" ]; then python3 "$HERE/where.py" "$(ls src)" "$OUT/$1/place.txt" "$OUT/$1/run.txt" "$OUT/$1/ended.txt" & finder=$!; fi
+  if [ -f "$OUT/$1/block.txt" ]; then python3 "$HERE/block.py" "$OUT/$1/block.txt" "$OUT/$1/carried.txt" & carrier=$!; fi
   timeout -s INT -k 8 "$SECONDS_EACH" bash start.sh gazebo window:=false stay:=false > "$OUT/$1/run.txt" 2>&1 < /dev/null; code=$?
-  kill $watcher $finder; wait $watcher $finder
-  echo "$1: exit $code, $(cat "$OUT/$1/followed.txt")$(sed 's/^/, /' "$OUT/$1/ended.txt" 2>/dev/null)"
+  kill $watcher $finder $carrier; wait $watcher $finder $carrier
+  echo "$1: exit $code, $(cat "$OUT/$1/followed.txt")$(sed 's/^/, /' "$OUT/$1/ended.txt" "$OUT/$1/carried.txt" 2>/dev/null | tr -d '\n')"
   [ $code = 0 ] || sed 's/^/    /' log/report.txt 2>/dev/null
 }
 export -f one

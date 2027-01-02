@@ -2,6 +2,7 @@
 // the saved copy. The panel reads from here and sends changes here. Nothing here draws.
 import type { Assets } from "./assets";
 import { type Finding, checkUp, fixAll } from "./checkup";
+import { type Block, blockFor } from "./block";
 import { LIBRARY } from "./library";
 import { measureMeshes, meshNames } from "./meshes";
 import { type Move, type Segment, timeline, totalTime } from "./motion";
@@ -9,7 +10,7 @@ import { PRESETS, type Preset, defaultsOf } from "./presets";
 import { contextOf, starterPoses, starterSteps, stepsUnderFloor } from "./project";
 import { type Robot, drivenJoints, fromShown, parseUrdf, tidyShown } from "./robot";
 import { type Context, type Poses, type Step, type Values, problems, snippetById } from "./snippets";
-import { looksFixed } from "./stance";
+import { looksFixed, standOf } from "./stance";
 import type { Wheels } from "./wheels";
 import { type Measures, boundsOf } from "./solids";
 
@@ -47,6 +48,8 @@ export interface Outcome {
   problems: string[][];
   /** The steps that would put part of the robot through the floor. */
   low: Set<number>;
+  /** What there is to pick up, or why there can't be anything. Null if the program doesn't pick anything up. */
+  block: Block | string | null;
 }
 export type Store = Pick<Storage, "getItem" | "setItem">;
 const SAVE_KEY = "robotsketch-v1", UNREADABLE_KEY = "robotsketch-unreadable";
@@ -81,7 +84,7 @@ function outcomeOf(robot: Robot, measures: Measures, ctx: Context, { steps, repe
   const once = timeline(robot, moves, speed, wheels);
   // The first pass starts from rest and later ones from wherever the last ended, so they can differ.
   const segments = repeat ? timeline(robot, [...moves, ...moves], speed, wheels).map((s) => ({ ...s, step: s.step % moves.length })) : once;
-  return { asked: moves.flat(), segments, loopFrom: repeat && once.length ? totalTime(once) : null, problems: found, low: stepsUnderFloor(robot, measures, fixed, once) };
+  return { asked: moves.flat(), segments, loopFrom: repeat && once.length ? totalTime(once) : null, problems: found, low: stepsUnderFloor(robot, measures, fixed, once), block: blockFor(robot, measures, standOf({ robot, measures, doc: { fixed }, wheels }), steps, segments) };
 }
 
 export class Session implements Outcome {
@@ -93,6 +96,7 @@ export class Session implements Outcome {
   loopFrom: number | null = null;
   problems: string[][] = [];
   low = new Set<number>();
+  block: Block | string | null = null;
   findings: Finding[] = [];
   /** 3D files the robot names that aren't here or can't be read. */
   missing: string[] = [];

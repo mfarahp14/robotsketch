@@ -128,6 +128,7 @@ export class Example implements Playable, Rehearsal {
   loopFrom: number | null = null;
   problems: string[][] = [];
   low = new Set<number>();
+  block: Outcome["block"] = null;
   /** What the robot does, move by move. Empty while an answer is wrong. */
   moves: ExampleMove[] = [];
   /** Poses it goes to that aren't saved for this robot. */

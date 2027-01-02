@@ -36,6 +36,7 @@ export const pickAndPlace: Snippet = {
     const grip = (key: string): Move => ({ targets: { [joint]: v[key] as number }, seconds: each / 2 });
     return [grip("open"), go("over"), go("pick"), grip("closed"), go("over"), go("place"), grip("open"), go("over")];
   },
+  holds: { joint: "joint", moves: 8, closes: 3, opens: 6 },
   python: {
     name: "pick_and_place",
     source: `def pick_and_place(robot, joint, open, closed, pick, over, place, seconds):
@@ -87,7 +88,8 @@ export const pickAndPlace: Snippet = {
     trouble: [
       ["The program stops when the gripper closes on something", "It tried to close further than the thing allows. Set “Closed at” to just past where it touches: 1 cm further at most, or 1.7° for a gripper that turns."],
       ["It knocks things over on the way", "Save a pose higher up, and travel by way of that one."],
-      ["It closes on nothing in Gazebo", "There's nothing in there to pick up yet. You can still see whether it reaches every pose."],
+      ["There's no yellow block", "One appears here and in Gazebo when the gripper closes from two sides, level with the floor, and has a clear way in. The step on the Program tab says what stands in the way."],
+      ["The block slips out in Gazebo", "The two sides should be flat against it. On a gripper that turns, choose a “Closed at” where they're level with each other."],
     ],
   },
 };

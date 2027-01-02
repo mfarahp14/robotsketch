@@ -1,12 +1,13 @@
 // Writes a ROS 2 workspace for a robot and its program. Opinionated on purpose: one
 // layout, one controller, one start command. Returns files only; zipping is the caller's job.
-import { Box3, Vector3 } from "three";
+import { Box3, Color, Vector3 } from "three";
 import { type Assets, findAsset } from "../assets";
+import { BLOCK_COLOUR, type Block, TABLE_COLOUR, type Upright } from "../block";
 import { limbsOf, spaceOf, standing } from "../stance";
 import { type Wheels, findWheels } from "../wheels";
 import { collidable } from "../meshes";
 import { PAPERS, rgb } from "../paper";
-import type { Measures } from "../solids";
+import { type Measures, estimate } from "../solids";
 import { edit, n } from "../urdf-edit";
 import { type DrivenJoint, type Robot, drivenJoints, restOf, toShown } from "../robot";
 import { type Poses, SNIPPETS, type Step, snippetById } from "../snippets";
@@ -23,8 +24,8 @@ import viewRviz from "./view.rviz?raw";
 /** What the 3D views should look at, at rest. */
 interface View { centre: Vector3; size: number }
 
-/** `paper` is the colour the robot is drawn on, which ROS's 3D view takes over. */
-export interface Project { robot: Robot; assets: Assets; measures: Measures; fixed: boolean; poses: Poses; steps: Step[]; repeat: boolean; speed: number; paper?: string }
+/** `paper` is the colour the robot is drawn on, which ROS's 3D view takes over, and `block` is what there is to pick up in Gazebo. */
+export interface Project { robot: Robot; assets: Assets; measures: Measures; fixed: boolean; poses: Poses; steps: Step[]; repeat: boolean; speed: number; paper?: string; block?: Block | null }
 
 /** ROS package names allow lowercase letters, digits and single underscores. The suffix
  *  also keeps the name clear of Python keywords and existing packages. */
@@ -45,7 +46,7 @@ const isOldMotors = (el: Element) => el.tagName === "ros2_control"
 /** Plugins for the old Gazebo. The new one has none of them, and some robots don't load at all with them in. */
 const isOldPlugin = (el: Element) => el.tagName === "plugin" && /gazebo/i.test(el.getAttribute("filename") ?? "");
 
-export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "poses" | "steps" | "repeat" | "speed">, pkg: string, wheels: Wheels | null):
+export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "poses" | "steps" | "repeat" | "speed" | "block">, pkg: string, wheels: Wheels | null):
   { xml: string; meshes: Map<string, Uint8Array>; root: string; height: number; view: View } {
   const meshes = new Map<string, Uint8Array>();
   const safe = (path: string) => path.replace(/[^\w./-]/g, "_");
@@ -222,6 +223,24 @@ ${joints.map((j) => `      ${lit(j.name)}: {p: 10.0, i: 0.0, d: 0.0, ff_velocity
   ros__parameters: {}
 `}`;
 
+/** A box for Gazebo. With `loose` it can be picked up; otherwise it stands where it is. */
+function boxSdf(name: string, { size, at, yaw }: Upright, colour: string, loose: boolean): string {
+  const box = `<geometry><box><size>${size.map((v) => n(v)).join(" ")}</size></box></geometry>`, paint = [...new Color(colour).convertLinearToSRGB().toArray().map((v) => v.toFixed(2)), 1].join(" ");
+  const { mass, ixx, iyy, izz } = estimate([{ pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, geometry: { kind: "box", size }, color: null }], new Map())!;
+  return `<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="${name}">${loose ? "" : "\n    <static>true</static>"}
+    <link name="${name}">
+      <pose>${[...at, 0, 0, yaw].map((v) => n(v)).join(" ")}</pose>${loose ? `
+      <inertial><mass>${n(mass)}</mass><inertia><ixx>${n(ixx)}</ixx><iyy>${n(iyy)}</iyy><izz>${n(izz)}</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>` : ""}
+      <collision name="shape">${box}</collision>
+      <visual name="look">${box}<material><ambient>${paint}</ambient><diffuse>${paint}</diffuse></material></visual>
+    </link>
+  </model>
+</sdf>
+`;
+}
+
 /** Said in the README of robots that can be driven. */
 const drivingMd = `
 ## Drive it yourself
@@ -275,7 +294,7 @@ setup(
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + PACKAGE]),
         ("share/" + PACKAGE, ["package.xml"]),
-        *files_in("config"), *files_in("launch"), *files_in("meshes"), *files_in("urdf"),
+        *files_in("config"), *files_in("launch"), *files_in("meshes"), *files_in("things"), *files_in("urdf"),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -302,10 +321,12 @@ export function rosWorkspace(p: Project): Map<string, string | Uint8Array> {
     ...(joints.length ? [[`robot.move_to({${lit(joints[0].name)}: ${restOf(joints[0]) ? float(round(toShown(joints[0], restOf(joints[0])))) : 0}}, seconds=2)`, "degrees and metres"], ["robot.where()", "where every joint is now"]] : []),
     ...(wheels ? [["robot.drive(0.5, seconds=2)", "metres, minus for backwards"], ["robot.turn(90, seconds=2)", "degrees to the left, minus for right"]] : []),
   ];
+  const things = p.block ? [["block", boxSdf("block", p.block, BLOCK_COLOUR, true)], ...p.block.tables.map((t, i) => [`table_${i + 1}`, boxSdf(`table_${i + 1}`, t, TABLE_COLOUR, false)])] : [];
   const fill = (s: string) => s.replaceAll("__PACKAGE__", pkg).replaceAll("__ROOT__", () => lit(root)).replaceAll("__STILL__", () => (wheels ? "odom" : lit(root)))
     .replaceAll("__CELLS__", wheels ? "200" : "20").replaceAll("__FLOOR__", p.fixed ? "0" : n(-standing(p.robot, p.measures, false)))
+    .replaceAll("__PICKING__", p.block ? " There's a yellow block to pick up, on a table." : "")
     .replaceAll("__DRIVING__", wheels ? drivingMd : "").replaceAll("__EXAMPLES__", () => examples.map(([code, says]) => `    ${code.padEnd(44)} # ${says}`).join("\n"))
-    .replaceAll("__HEIGHT__", n(height)).replaceAll("__CAMERA__", camera).replaceAll("__DISTANCE__", n(away)).replaceAll("__FOCUS__", `{X: ${n(c.x)}, Y: ${n(c.y)}, Z: ${n(c.z)}}`).replaceAll("__TITLE__", pkg).replaceAll("__PAPER__", rgb(p.paper ?? PAPERS.sky).join("; "));
+    .replaceAll("__THINGS__", lit(things.map(([name]) => name))).replaceAll("__HEIGHT__", n(height)).replaceAll("__CAMERA__", camera).replaceAll("__DISTANCE__", n(away)).replaceAll("__FOCUS__", `{X: ${n(c.x)}, Y: ${n(c.y)}, Z: ${n(c.z)}}`).replaceAll("__TITLE__", pkg).replaceAll("__PAPER__", rgb(p.paper ?? PAPERS.sky).join("; "));
   const ws = `${pkg}_ws`, src = `${ws}/src/${pkg}`, code = `${src}/${pkg}`;
   const files = new Map<string, string | Uint8Array>([
     [`${ws}/README.md`, fill(readmeTemplate)],
@@ -320,6 +341,7 @@ export function rosWorkspace(p: Project): Map<string, string | Uint8Array> {
     [`${src}/config/gazebo.yaml`, gazeboYaml(joints)],
     [`${src}/config/gazebo.config`, fill(gazeboConfig)],
     [`${src}/config/view.rviz`, fill(viewRviz)],
+    ...things.map(([name, sdf]): [string, string] => [`${src}/things/${name}.sdf`, sdf]),
     [`${src}/launch/start.launch.py`, fill(launchPy)],
     [`${code}/__init__.py`, ""],
     [`${code}/motion.py`, motionPy],

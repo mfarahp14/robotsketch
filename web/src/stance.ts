@@ -87,7 +87,7 @@ export function looksFixed(robot: Robot): boolean {
 }
 const sized = new WeakMap<Robot, { measures: Measures; boxes: Map<string, Box3 | null> }>();
 /** The box around each link, in its own frame: around what collides, or what's seen if that can't be measured. */
-function boxesOf(robot: Robot, measures: Measures): Map<string, Box3 | null> {
+export function boxesOf(robot: Robot, measures: Measures): Map<string, Box3 | null> {
   let known = sized.get(robot);
   if (known?.measures !== measures) sized.set(robot, known = { measures, boxes: new Map(robot.links.map((l) => [l.name, (l.collisions.length ? boundsOf(l.collisions, measures) : null) ?? boundsOf(l.shapes, measures)
     ?? (l.collisions.length || l.shapes.length ? new Box3(new Vector3(), new Vector3()) : null)])) }); // a part that can't be measured is still somewhere

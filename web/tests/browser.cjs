@@ -203,6 +203,10 @@ async function learning(browser) {
   while ((await page.textContent("#lesson-next")).startsWith("Next") && all.length < 30) { await page.click("#lesson-next"); await settle(); all.push(await page.textContent("#lesson")); }
   check("one after another, they're all there", all.length === (await count(".lessons a")) && new Set(all).size === all.length, all);
   await page.click("#lesson-next"); await settle(); check("and the last one leads back to the program", (await count("#lesson")) === 0 && (await count("#add-sweep")) === 1);
+  await tab("robot"); await page.click("#preset-slide_gripper"); await tab("program"); await page.click("#add-pick_and_place"); await settle(); await tab("export");
+  check("a gripper gets something to pick up in Gazebo", (await page.textContent("#to-pick-up")).includes("yellow block"));
+  await tab("program"); await page.locator("[id$=-closed]").last().fill("0.032"); await page.keyboard.press("Enter"); await settle();
+  check("the step says why when it can't", (await page.textContent("#panel")).includes("There's no block to pick up. "), await page.textContent("#panel"));
   check("no errors in the lessons", !errors.length, errors);
 }
 

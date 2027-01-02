@@ -35,6 +35,8 @@ export interface Snippet {
   plan(values: Values, ctx: Context): Move[];
   /** The Python function that does the same on the robot, and how to call it. */
   python: { name: string; source: string; args(values: Values): Record<string, string | number | string[]> };
+  /** If it picks something up: which answer names the gripper, how many moves it makes, and which of them close on the thing and let go, counted from 0. */
+  holds?: { joint: string; moves: number; closes: number; opens: number };
   lesson: Lesson;
 }
 

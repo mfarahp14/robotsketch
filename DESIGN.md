@@ -232,6 +232,7 @@ The signature control. The program is one line along time, flat where the robot 
 
 - **Paths:** where the hand will go is thin dashes in ink (1.25px). Where it has been is pen (4px), swelling where it slows down, with a tip that is a white dot in a blue ring.
 - **Measures:** while a size or a joint is being changed, its length or its range is written on the robot, with ticks at both ends and the number beside it.
+- **Something to pick up** is a yellow block (#fabd00) on pale tables, drawn like the robot. It goes along in the gripper.
 - **Dark parts** are lifted towards indigo, so that the lines on them can still be seen.
 
 ### Motion

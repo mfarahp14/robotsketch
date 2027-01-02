@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 PACKAGE = "__PACKAGE__"
 SLACK = {"revolute": 0.1, "prismatic": 0.05}  # radians, metres
 UNLIMITED = 1000.0  # radians or metres per second
+THINGS = __THINGS__  # what there is to pick up and the tables it stands on: files in the things folder
 START_HEIGHT = "__HEIGHT__"  # metres; puts a free-standing robot on the ground
 
 
@@ -94,6 +95,8 @@ class Gazebo:
             *([gz("gazebo_window", window_closed, "-g", "--gui-config", os.path.join(os.path.dirname(settings[0]), "gazebo.config"))] if window else []),
             Node(package="ros_gz_bridge", executable="parameter_bridge", arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]),
             Node(package="ros_gz_sim", executable="create", arguments=["-topic", "robot_description", "-name", PACKAGE, "-z", START_HEIGHT]),
+            *(Node(package="ros_gz_sim", executable="create", arguments=["-file", os.path.join(get_package_share_directory(PACKAGE), "things", name + ".sdf"), "-name", name])
+              for name in THINGS),
         ]
 
 

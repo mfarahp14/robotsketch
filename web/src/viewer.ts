@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Marks } from "./annotate";
 import type { Assets } from "./assets";
+import { BLOCK_COLOUR, type Block, TABLE_COLOUR, blockAt } from "./block";
 import { still } from "./dom";
 import { type Area, MARKED, Outlines, Shadows, Squares, Trail, flat, lights } from "./drawing";
 import type { Mark } from "./marks";
@@ -27,6 +28,9 @@ export class Viewer {
   private controls: OrbitControls;
   private links = new Map<string, THREE.Group>();
   private body = new THREE.Group();
+  private block: Block | null = null;
+  private things = new THREE.Group(); // the block, and then the tables it stands on
+  private drawn = new THREE.Group().add(this.body, this.things);
   private robot: Robot | null = null;
   private squares = new Squares();
   private shadows = new Shadows();
@@ -52,7 +56,7 @@ export class Viewer {
     this.camera.up.set(0, 0, 1); // ROS convention: z is up
     this.renderer.autoClear = false;
     this.body.matrixAutoUpdate = false;
-    this.scene.add(...lights(), this.squares, this.body);
+    this.scene.add(...lights(), this.squares, this.drawn);
     this.ink.add(this.trail = new Trail(this.renderer.getPixelRatio()));
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("change", () => this.draw());
@@ -86,6 +90,19 @@ export class Viewer {
       if (g.kind !== "mesh") { holder.add(solid(shape)); continue; }
       holder.scale.set(...g.scale);
       try { holder.add(painted(loadMesh(g.filename, assets), shape)); } catch { /* the panel lists what's missing */ }
+    }
+  }
+  /** Puts out something for it to pick up, to be shown by the next `pose`. */
+  stock(block: Block | null): void {
+    for (const o of this.meshes(this.things)) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+    this.things.clear();
+    this.block = block;
+    if (!block) return;
+    for (const { size, at, yaw } of [block, ...block.tables]) {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(...size), flat({ color: new THREE.Color(this.things.children.length ? TABLE_COLOUR : BLOCK_COLOUR) }));
+      box.position.set(...at);
+      box.rotation.z = yaw;
+      this.things.add(box);
     }
   }
   /** Puts the robot on paper of its own. One that's new here is drawn line by line. */
@@ -189,6 +206,10 @@ export class Viewer {
     if (now !== null) this.trail.upTo(Math.max(0, this.times.findLastIndex((t) => t <= now)));
     for (const [name, m] of forwardKinematics(this.robot, positions)) this.links.get(name)!.matrix.copy(m);
     this.body.updateMatrixWorld(true);
+    if (this.block) {
+      const thing = this.things.children[0], at = blockAt(this.block, now ?? 0, new Map([...this.links].map(([name, g]) => [name, g.matrixWorld])));
+      at.decompose(thing.position, thing.quaternion, thing.scale);
+    }
     this.look();
   }
 
@@ -204,9 +225,9 @@ export class Viewer {
     this.trail.updateMatrixWorld(true);
   }
 
-  /** The space the robot takes up. */
+  /** The space the robot takes up, with what it picks up. */
   private box(): THREE.Box3 {
-    const box = new THREE.Box3().setFromObject(this.body);
+    const box = new THREE.Box3().setFromObject(this.drawn);
     return box.isEmpty() ? box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1)) : box;
   }
   /** The line it draws through the air, which belongs in the picture with it. Not for one that drives, as it leaves that behind. */
@@ -231,7 +252,7 @@ export class Viewer {
   private look(): void { if (this.follows && this.outgrown()) this.fit(); else this.draw(); }
   /** Whether the robot or its line is about to leave the open part of the view. */
   private outgrown(): boolean {
-    const box = new THREE.Box3().setFromObject(this.body), { x, y, w, h } = this.open;
+    const box = new THREE.Box3().setFromObject(this.drawn), { x, y, w, h } = this.open;
     if (box.isEmpty()) return false;
     this.camera.updateMatrixWorld();
     return [...corners(box), ...this.air].some((p) => {
@@ -290,9 +311,9 @@ export class Viewer {
     squares.visible = this.squared;
     const high = outlines.reached(area);
     if (high < area.y + area.h) {
-      this.body.visible = false;
+      this.drawn.visible = false;
       renderer.render(scene, camera);
-      this.body.visible = true;
+      this.drawn.visible = true;
       squares.visible = false;
       renderer.setScissor(0, 0, this.size.w, high);
       renderer.setScissorTest(true);

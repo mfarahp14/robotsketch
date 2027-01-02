@@ -31,6 +31,7 @@ export function programTab(app: App) {
               iconButton(`step-down-${step.id}`, "down", `Move step ${i + 1} down`, () => swap(i, i + 1), { className: "quiet", disabled: i === session.doc.steps.length - 1 }),
               iconButton(`step-x-${step.id}`, "close", `Remove step ${i + 1}`, () => change((d) => { d.steps.splice(i, 1); }), { className: "quiet" })),
             answersForm(`s${step.id}`, step, session.ctx, session.low.has(i), (key, v) => edit(i, key, v)),
+            s.holds && typeof session.block === "string" && h("p", { className: "soft" }, `There's no block to pick up. ${session.block}`),
             lessonLink(app, `how-step-${step.id}`, s));
         }),
         h("div", { className: "end" }, h("span", { className: "node" }, icon("plus")), h("h3", {}, "Add a snippet"),

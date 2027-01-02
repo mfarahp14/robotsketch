@@ -22,6 +22,8 @@
 
 **Place**: where a robot on wheels has got to on the floor, and which way it faces.
 
+**Block**: what there is to pick up in a program that picks something up. It fits the gripper, and stands on a **table**. When none fits, there's a reason why not.
+
 **Motors**: what moves the exported robot: pretend ones that do exactly as told, or Gazebo's, which have weight, limited strength and contact.
 
 **Check-up**: the look over an imported robot for mistakes that would fail later. Each mistake is a **finding**, and may come with a **fix**.

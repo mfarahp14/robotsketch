@@ -6,7 +6,7 @@ Work is on branch `claude/sleepy-keller-arno4l`, which continues `claude/wonderf
 
 - A browser tool: open or build any robot, pose it, build a program from snippets, export a ROS 2 project that runs. Very opinionated, for learners and makers, in plain language.
 - Product fixes first: done. Then teaching pages in the style of GeeksforGeeks, one per snippet, opened from inside the app: done. Later, connecting ready-made computer vision modules (not writing or training them).
-- "Polish the UI", "as insane and beautiful as possible", "keep reiterating", "I want an identity for the tool": done as the robot that draws. The user left the look open and hasn't reacted to it yet, so it may still change.
+- "Polish the UI", "as insane and beautiful as possible", "keep reiterating", "I want an identity for the tool": done as the robot that draws. The user loves it, so keep to `DESIGN.md`.
 - Short, plain replies with one recommendation. They don't know this code. They felt the last session made a lot of mistakes.
 
 ## Joints that strayed in Gazebo: solved, except that Fetch's neck is weak
@@ -24,6 +24,10 @@ All 91 library robots and 4 presets were run once with the fix, three at a time.
 ## Turns that came out too wide in Gazebo: solved
 
 The rover turned 103 degrees when asked for 90, and ended a square 11 cm and 20 degrees off. A flat wheel touches the floor at its inner edge, not in the middle where the controller counts from. Driven wheels now collide as balls. Fetch then showed a second mistake: a turn counted as done while the robot was still swinging past its goal, so `robot.py` now waits until it has stayed there for 0.3 seconds. After both, the rover ends its whole program 0.4 cm and 0.5 degrees off, and Fetch 0.3 cm and 0.5 degrees.
+
+## Something to pick up in Gazebo: done
+
+Asked as a question; the user answered "continue", so it was built. `block.ts` puts a block where the gripper closes, and `move_to` needed no change because the block fits within the joints' tolerance. In Gazebo the sliding gripper and the Panda (`panda_carry`, 41 cm) put it down within 0.2 cm, and a made-up gripper with turning fingers carried it too. That one squeezed the block out while its motor was ten times too strong *and* its fingers were 4 degrees from parallel; fixing either was enough. Fingers that hook round things (SO-ARM) get no block yet. Next idea: a camera to find the block with, as the first computer vision module.
 
 ## What was and wasn't checked
 
@@ -64,4 +68,3 @@ https://claude.ai/artifact/UPZz6rrR16nXZeoMyRZASu is private to the user and has
 ## Waiting for the user's answer
 
 1. Delete the unused older previews `preview_plotly.py` and `preview_mpl.py`? Recommended: yes.
-2. Add objects to pick up in Gazebo? "Pick up and put down" closes on nothing today. Recommended: yes, before computer vision. It needs a change in the robot's code first: with something in the gripper the fingers never reach their target, and `robot.move_to` stops the program when that happens.

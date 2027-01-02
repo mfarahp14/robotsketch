@@ -1,12 +1,13 @@
 // Plays the open program: what time it is, where every joint is, and where the robot has got to.
 // Never draws. Whoever shows the robot reads `positions` and `place` after each call.
+import type { Block } from "./block";
 import { type Segment, sample, totalTime } from "./motion";
 import { type Positions, restOf } from "./robot";
 import type { Context } from "./snippets";
 import { type Place, START, back, onwards } from "./wheels";
 
 /** What is played. It may change at any time; call `follow` when it has. */
-export interface Playable { ctx: Context; segments: Segment[]; loopFrom: number | null }
+export interface Playable { ctx: Context; segments: Segment[]; loopFrom: number | null; block: Block | string | null }
 
 export class Player {
   now = 0;
