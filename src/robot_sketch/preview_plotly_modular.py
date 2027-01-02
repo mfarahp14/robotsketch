@@ -40,7 +40,7 @@ def preview(
     reachable_cloud_samples: int = 40_000,
     reachable_cloud_seed: Optional[int] = 0,
 ):
-    """Dash+Plotly interactive preview. Modular refactor of preview_plotly.py."""
+    """Dash+Plotly interactive preview."""
 
     # --- normalize init maps ---
     design_map: Dict[sp.Symbol, float] = {s: 0.3 for s in chain.design_syms}

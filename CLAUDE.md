@@ -67,13 +67,13 @@ The public API (`__init__.py`) is `SerialChain`, `R`, `P`, `Point` and `preview`
 - **Symbols are matched by name.** Every symbol that comes in is rebuilt with `real=True`, because SymPy treats `Symbol("l1")` and `Symbol("l1", real=True)` as different. Do the same wherever a symbol or key enters.
 - **Frame convention.** Each joint frame's local +Z is the joint axis, so all motion is a rotation about or translation along local +Z. FK is the product of `T_parent_to_joint_home[i] @ motion(q_i)`, then the EE point expressed in the last joint frame.
 - **Compiled design cache.** Home transforms depend only on design values and are cached in `_compiled` until those change. Changing `q` is therefore cheap; changing a design value recompiles.
-- **The FK loop is repeated** in `fk_points`, `fk_transforms`, `fk_ee_batch`, `fk_ee_symbolic`, `SceneComputer.compute` and `reachable_cloud_batched`. A change to joint types or motion conventions must be made in all of them (and in legacy `preview_plotly.py`).
+- **The FK loop is repeated** in `fk_points`, `fk_transforms`, `fk_ee_batch`, `fk_ee_symbolic`, `SceneComputer.compute` and `reachable_cloud_batched`. A change to joint types or motion conventions must be made in all of them.
 - Symbolic FK and the Jacobian are built lazily and cached; the Jacobian is position-only (3 x dof). `jacobian_symbolic(simplify=...)` is ignored once a result is cached.
 
 ### Previews
 
-`preview_plotly_modular.py` is the live `preview`. It uses `preview_scene.py` (joint geometry for a configuration), `preview_plotly_geom.py` (mesh/arrow primitives), `preview_workspace.py` (sampled reachable workspace) and `preview_dash_controls.py` (sliders and layout). `preview_plotly.py` is the older monolithic version it was refactored from, and `preview_mpl.py` is a Matplotlib alternative; neither is exported.
+`preview_plotly_modular.py` is the live `preview`. It uses `preview_scene.py` (joint geometry for a configuration), `preview_plotly_geom.py` (mesh/arrow primitives), `preview_workspace.py` (sampled reachable workspace) and `preview_dash_controls.py` (sliders and layout).
 
-- **Units:** core always uses radians. The Dash previews take and show revolute values in degrees (`init_q`, `revolute_range_deg`) and convert in `SceneComputer.q_ui_to_internal`. The Matplotlib preview uses radians throughout.
+- **Units:** core always uses radians. The Dash previews take and show revolute values in degrees (`init_q`, `revolute_range_deg`) and convert in `SceneComputer.q_ui_to_internal`.
 - **Trace order matters:** Dash updates use `Patch` with fixed indices into `fig.data` (per revolute joint: one cylinder plus four direction traces if `show_joint_direction`; then home, current, EE, optional task, workspace). Adding or reordering traces means updating both the initial fill and `_update_graph`.
 - The workspace is drawn as a convex hull, so it hides holes and concavities. Without SciPy it falls back to a point cloud. It is recomputed only when a design slider moves while the toggle is on.

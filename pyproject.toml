@@ -28,7 +28,6 @@ dependencies = [
     "numpy",
     "sympy",
     "plotly",
-    "matplotlib",
     "dash",
     "scipy"
 ]
@@ -51,7 +50,7 @@ check = "mypy --install-types --non-interactive {args:src/robot_sketch tests}"
 
 # These come without type information.
 [[tool.mypy.overrides]]
-module = ["sympy.*", "plotly.*", "mpl_toolkits.*"]
+module = ["sympy.*", "plotly.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
