@@ -5,6 +5,7 @@ import { SNIPPETS, type Values, answer, snippetById } from "../snippets";
 import { answersForm } from "./answers";
 import type { App } from "./app";
 import { lessonLink } from "./lesson";
+import { tagForm } from "./tag";
 
 export function programTab(app: App) {
   const { session, change } = app;
@@ -32,6 +33,8 @@ export function programTab(app: App) {
               iconButton(`step-x-${step.id}`, "close", `Remove step ${i + 1}`, () => change((d) => { d.steps.splice(i, 1); }), { className: "quiet" })),
             answersForm(`s${step.id}`, step, session.ctx, session.low.has(i), (key, v) => edit(i, key, v)),
             s.holds && typeof session.block === "string" && h("p", { className: "soft" }, `There's no block to pick up. ${session.block}`),
+            session.lost?.step === i && h("p", { className: "bad", id: "lost" }, session.lost.says),
+            s.seeks && session.sight && tagForm(`s${step.id}-tag`, session.sight.tag, (tag) => app.moveTag(tag)),
             lessonLink(app, `how-step-${step.id}`, s));
         }),
         h("div", { className: "end" }, h("span", { className: "node" }, icon("plus")), h("h3", {}, "Add a snippet"),

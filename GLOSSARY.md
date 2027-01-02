@@ -24,6 +24,12 @@
 
 **Block**: what there is to pick up in a program that picks something up. It fits the gripper, and stands on a **table**. When none fits, there's a reason why not.
 
+**Camera**: what a robot sees with. Some come with one; any other can have one put on a part, looking one of six ways.
+
+**Tag**: a printed square pattern the camera can recognise, and from which it can work out where the tag is.
+
+**Stop**: a place where the robot holds still to look for the tag.
+
 **Motors**: what moves the exported robot: pretend ones that do exactly as told, or Gazebo's, which have weight, limited strength and contact.
 
 **Check-up**: the look over an imported robot for mistakes that would fail later. Each mistake is a **finding**, and may come with a **fix**.

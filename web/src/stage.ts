@@ -51,6 +51,7 @@ export class Stage {
     this.shown = session;
     this.viewer?.plan(trace(session.robot, session.measures, stand, program.segments));
     this.viewer?.stock(typeof program.block === "string" ? null : program.block);
+    this.viewer?.watch(program.sight);
     this.pose();
     if (another || robot === "new") this.viewer?.present(!eye);
     else if (robot === "filled") this.viewer?.present(false); // its colours are known only now

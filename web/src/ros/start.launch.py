@@ -29,7 +29,7 @@ def start(context):
 
     spawner = Node(package="controller_manager", executable="spawner", output="screen", parameters=[clock],
                    arguments=[*names, *(a for file in settings for a in ("--param-file", file)), "--controller-manager-timeout", "60"])
-    program = Node(package=PACKAGE, executable=option["program"], output="screen", parameters=[clock])
+    program = Node(package=PACKAGE, executable=option["program"], output="screen", parameters=[clock, {"camera": motors.camera}])
 
     def controllers_ready(event, _):
         if event.returncode and not context.is_shutdown:

@@ -1,10 +1,11 @@
 // What a snippet's lesson shows: an example that plays on a robot, and what it makes that robot do, in words.
 // The lesson's own text is in the snippet's file. Nothing here draws.
-import { type Move, type Segment, totalTime } from "./motion";
+import { type Segment, totalTime } from "./motion";
 import { type Playable, Player } from "./player";
 import { tidy, withUnit } from "./robot";
 import { type Outcome, Session } from "./session";
 import { standOf } from "./stance";
+import type { Sight, TagSpot } from "./sight";
 import { trace } from "./trace";
 import { type Context, LONGEST, type Lesson, type Poses, SNIPPETS, type Scene, type Snippet, type Step, type Timed, type Values, answer, withinFields } from "./snippets";
 
@@ -21,6 +22,8 @@ export const CALLS: Record<string, { does: string; /** It takes time: the progra
   pose: { does: "Looks up a saved pose. Your poses travel with the project, in `config/settings.yaml`.", moves: false },
   drive: { does: "Rolls straight ahead this many metres, and waits until the robot is there.", moves: true, ros: WHEELS },
   turn: { does: "Turns on the spot this many degrees, and waits until the robot has turned.", moves: true, ros: WHEELS },
+  sees_tag: { does: "Waits for a fresh picture from the camera and says whether the tag is in it: `True` or `False`.", moves: false, ros: { name: "AprilTag detector", url: "https://github.com/christianrauch/apriltag_ros" } },
+  face_tag: { does: "Turns the camera so that the tag it just saw is in the middle of the picture. It works out the angles from where the camera saw it.", moves: true, ros: MOTION },
   wait: { does: "Holds still for this many seconds, then carries on.", moves: true },
 };
 /** The calls of `robot` in a piece of Python, each once, in the order they come. */
@@ -28,20 +31,23 @@ export const callsIn = (python: string) => [...new Set([...python.matchAll(/\bro
 
 /**
  * The line of a snippet's Python that makes each of its moves, counted from 0. Snippets make some moves once and then others
- * over and over in a loop, and may travel by way of a helper of their own. The tests compare this with the Python running.
+ * over and over in a loop, and may travel by way of a helper of their own. Moves that say which call makes them are found by that.
+ * The tests compare this with the Python running.
  */
-function linesOf(python: string, moves: number): number[] {
-  const calls = Object.keys(CALLS).filter((name) => CALLS[name].moves).map((name) => `robot\\.${name}`), helpers = [...python.matchAll(/^ {4}def (\w+)/gm)].map((m) => m[1]);
+function linesOf(python: string, moves: Segment[]): number[] {
+  const named = new Set(moves.flatMap((m) => m.move.by ?? [])), lines = python.split("\n");
+  const calls = Object.keys(CALLS).filter((name) => CALLS[name].moves && !named.has(name)).map((name) => `robot\\.${name}`), helpers = [...python.matchAll(/^ {4}def (\w+)/gm)].map((m) => m[1]);
   const moving = new RegExp(`^ *(${[...calls, ...helpers].join("|")})\\(`), once: number[] = [], again: number[] = [];
   let within = "";
-  python.split("\n").forEach((line, i) => {
+  lines.forEach((line, i) => {
     within = /^ {4}(\w+)/.exec(line)?.[1] ?? within;
     if (within !== "def" && moving.test(line)) (within === "for" ? again : once).push(i);
   });
-  return Array.from({ length: moves }, (_, k) => once[k] ?? again[(k - once.length) % again.length]);
+  return moves.map(({ move: { by } }, k) => (by ? lines.findIndex((l) => l.includes(`robot.${by}(`)) : once[k] ?? again[(k - once.length) % again.length]));
 }
 
-function inWords({ targets = {}, distance, turn }: Move, { from, to }: Segment, { joints, poses }: Context): string {
+function inWords({ from, to, move: { targets = {}, distance, turn, by } }: Segment, { joints, poses }: Context): string {
+  if (by === "face_tag") return "There it is: turns to face the tag";
   if (distance) return `Rolls ${tidy(Math.abs(distance), 2)} m ${distance < 0 ? "backwards" : "forwards"}`;
   if (turn) return `Turns ${tidy(Math.abs(turn), 1)}° to the ${turn < 0 ? "right" : "left"}`;
   const asked = joints.filter((j) => j.name in targets);
@@ -63,18 +69,18 @@ export interface ExampleMove extends Timed {
 interface Rehearsal extends Outcome { moves: ExampleMove[] }
 
 /** What these steps make a robot do, with a word for every move. */
-function rehearse(snippet: Snippet, session: Session, steps: Step[], poses: Poses): Rehearsal {
-  const ctx = { ...session.ctx, poses }, outcome = session.rehearse(steps, poses), { asked, segments } = outcome;
-  const own = segments.filter((x) => steps[x.step].snippet === snippet.id), lines = linesOf(snippet.python.source, own.length);
-  return { ...outcome, moves: segments.map((seg, i) => ({
-    says: inWords(asked[i], seg, ctx), step: seg.step, line: lines[own.indexOf(seg)] ?? null,
-    seconds: seg.duration, asked: asked[i].seconds, late: Number(seg.duration.toFixed(1)) > Number(asked[i].seconds.toFixed(1)), // as they're shown
+function rehearse(snippet: Snippet, session: Session, steps: Step[], poses: Poses, tag: TagSpot | null): Rehearsal {
+  const ctx = { ...session.ctx, poses }, outcome = session.rehearse(steps, poses, tag), { segments } = outcome;
+  const own = segments.filter((x) => steps[x.step].snippet === snippet.id), lines = linesOf(snippet.python.source, own);
+  return { ...outcome, moves: segments.map((seg) => ({
+    says: inWords(seg, ctx), step: seg.step, line: lines[own.indexOf(seg)] ?? null,
+    seconds: seg.duration, asked: seg.move.seconds, late: Number(seg.duration.toFixed(1)) > Number(seg.move.seconds.toFixed(1)), // as they're shown
   })) };
 }
 /** The same steps with the time this robot needs for each, in half seconds, so that what it does is what they ask for. */
 function unhurried(session: Session, steps: Step[], poses: Poses): Step[] {
-  const { asked, segments } = session.rehearse(steps, poses), longer = steps.map(() => 1);
-  segments.forEach((s, i) => { longer[s.step] = Math.max(longer[s.step], s.duration / asked[i].seconds); });
+  const { segments } = session.rehearse(steps, poses), longer = steps.map(() => 1);
+  for (const s of segments) longer[s.step] = Math.max(longer[s.step], s.duration / s.move.seconds);
   return steps.map((s, i) => (longer[i] < 1.001 ? s : { ...s, values: { ...s.values, seconds: Math.min(LONGEST, Math.ceil((s.values.seconds as number) * longer[i] * 2) / 2) } }));
 }
 
@@ -88,8 +94,8 @@ function sceneFor({ id, unfit, defaults, lesson }: Snippet, session: Session): {
   let why = "", dull: ReturnType<typeof sceneFor> = "";
   for (const scene of scenes) {
     const poses = { ...scene.poses, ...ctx.poses }, first = scene.steps.map(([snippet, values], i) => ({ id: i, snippet, values }));
-    const steps = unhurried(session, first, poses), { problems, low, segments } = session.rehearse(steps, poses), long = totalTime(segments);
-    const trouble = problems.flat()[0] ?? (low.size ? "It would go through the floor." : long > TOO_LONG ? `It's slow: that would take ${Math.round(long / 60) || 1} minute${long < 90 ? "" : "s"}.` : "");
+    const steps = unhurried(session, first, poses), { problems, low, lost, segments } = session.rehearse(steps, poses), long = totalTime(segments);
+    const trouble = problems.flat()[0] ?? lost?.says ?? (low.size ? "It would go through the floor." : long > TOO_LONG ? `It's slow: that would take ${Math.round(long / 60) || 1} minute${long < 90 ? "" : "s"}.` : "");
     if (trouble) { why ||= trouble; continue; }
     const found = { steps, poses: scene.poses ?? {} }, { limbs, way } = trace(session.robot, session.measures, standOf(session), segments);
     if (limbs.length || way) return found;
@@ -123,12 +129,15 @@ export class Example implements Playable, Rehearsal {
   readonly player: Player;
   /** The tasks whose answer was asked for. */
   readonly told = new Set<number>();
-  asked: Move[] = [];
   segments: Segment[] = [];
   loopFrom: number | null = null;
   problems: string[][] = [];
   low = new Set<number>();
   block: Outcome["block"] = null;
+  sight: Sight | null = null;
+  lost: Outcome["lost"] = null;
+  /** Where the tag stands in this example, if it was moved. */
+  private tag: TagSpot | null = null;
   /** What the robot does, move by move. Empty while an answer is wrong. */
   moves: ExampleMove[] = [];
   /** Poses it goes to that aren't saved for this robot. */
@@ -161,8 +170,8 @@ export class Example implements Playable, Rehearsal {
     return this.known ??= this.snippet.lesson.tasks.flatMap(({ ask, see, solve }) => {
       for (const values of solve(this.first, this.ctx)) {
         if (Object.entries(values).every(([key, v]) => String(v) === String(this.first[key]))) continue; // that's what it does already
-        const { problems, low, moves } = rehearse(this.snippet, this.session, this.with(values), this.poses), says = typeof see === "string" ? see : see(moves);
-        if (!problems.flat().length && !low.size && says) return [{ ask, see: says, values }];
+        const { problems, low, lost, moves } = rehearse(this.snippet, this.session, this.with(values), this.poses, null), says = typeof see === "string" ? see : see(moves);
+        if (!problems.flat().length && !low.size && !lost && says) return [{ ask, see: says, values }];
       }
       return [];
     });
@@ -173,8 +182,14 @@ export class Example implements Playable, Rehearsal {
     answer(this.step, key, value, this.ctx);
     this.restart();
   }
+  /** Puts the tag somewhere else, without changing the answers. */
+  moveTag(tag: TagSpot): void {
+    this.tag = tag;
+    this.restart();
+  }
   /** Goes back to the answers it began with, apart from these. */
   fill(values: Values): void {
+    this.tag = null;
     this.steps.splice(0, this.steps.length, ...this.with(values));
     this.restart();
   }
@@ -192,7 +207,7 @@ export class Example implements Playable, Rehearsal {
     const next = withinFields(this.snippet.id, { ...structuredClone(this.first), ...values }, this.ctx), steps = this.steps.map((s) => (s === this.step ? { ...s, values: next } : s));
     return "seconds" in values ? steps : unhurried(this.session, steps, this.poses);
   }
-  private work(): void { Object.assign(this, rehearse(this.snippet, this.session, this.steps, this.poses)); }
+  private work(): void { Object.assign(this, rehearse(this.snippet, this.session, this.steps, this.poses, this.tag)); }
   private restart(): void {
     this.work();
     this.player.follow(false);

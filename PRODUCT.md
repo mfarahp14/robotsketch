@@ -54,9 +54,9 @@ The program played in the browser is the program the exported ROS 2 project runs
 
 ## Later: seeing
 
-Connect ready-made computer vision and AI modules, without writing or training any. Not started; kept here so that nothing built before it gets in its way.
+Connect ready-made computer vision and AI modules, without writing or training any. Started: a camera on the robot, in Gazebo too, and a snippet that looks for a printed tag and faces it.
 
 - **Same idea as snippets.** People choose what to look for and what to do about it. The export wires up an existing ROS 2 module and hides the setup.
-- **What's new is reacting.** Programs are a fixed list of steps today, played the same in the browser and on the robot. "When you see it, go there" needs a step whose target is only known while running, and a stand-in object to play it with in the browser.
-- **Order:** a camera on the robot, in Gazebo too. Then printed tags (AprilTags), which give a position in space with no training. Then detectors that name things, which also need a way to tell how far away they are. Larger AI models last.
+- **What's new is reacting.** "Find the tag" is the first step whose target is only known while running. In the browser it plays with a tag people can drag around. Still to come is going to what it found.
+- **Order:** printed tags (AprilTags) first, because they give a position in space with no training. Then detectors that name things, which also need a way to tell how far away they are. Larger AI models last.
 - **The hard part isn't the module.** It's getting from a spot in a picture to a place the robot can reach. `reach.ts` does the second half in the browser; the exported project would need the same.

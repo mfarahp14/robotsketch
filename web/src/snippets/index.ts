@@ -1,5 +1,6 @@
 // The snippets library. To add one: write a file like sweep.ts and list it here.
 // The form, checks, preview, Python export and tests all pick it up from this list.
+import { findTag } from "./find-tag";
 import { driveShape, driveStraight, turnOnTheSpot } from "./drive";
 import { moveJoint } from "./move-joint";
 import { pickAndPlace } from "./pick-and-place";
@@ -11,7 +12,7 @@ import { wait } from "./wait";
 import { type Context, type Snippet, type Values, tidyIn } from "./types";
 
 export * from "./types";
-export const SNIPPETS: Snippet[] = [goToPose, playSequence, moveJoint, sweep, pickAndPlace, scan, driveStraight, turnOnTheSpot, driveShape, wait];
+export const SNIPPETS: Snippet[] = [goToPose, playSequence, moveJoint, sweep, pickAndPlace, scan, findTag, driveStraight, turnOnTheSpot, driveShape, wait];
 export const snippetById = (id: string): Snippet => {
   const s = SNIPPETS.find((x) => x.id === id);
   if (!s) throw new Error(`There's no snippet called "${id}".`);

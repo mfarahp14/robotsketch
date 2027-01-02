@@ -11,6 +11,7 @@ PACKAGE = "__PACKAGE__"
 SLACK = {"revolute": 0.1, "prismatic": 0.05}  # radians, metres
 UNLIMITED = 1000.0  # radians or metres per second
 THINGS = __THINGS__  # what there is to pick up and the tables it stands on: files in the things folder
+SEES = __SEES__  # whether the program looks through the camera, which takes a detector and a simulated picture
 START_HEIGHT = "__HEIGHT__"  # metres; puts a free-standing robot on the ground
 
 
@@ -19,6 +20,7 @@ class Pretend:
     title = "pretend motors"
     driver = "mock_components/GenericSystem"
     simulated_clock = False
+    camera = "pretend"  # there are no pictures: it works out what it would see
     settings = ["controllers.yaml"]
     needs = {"controller_manager": "ros2-control", "hardware_interface": "ros2-control"}
 
@@ -35,8 +37,9 @@ class Gazebo:
     title = "Gazebo physics"
     driver = "gz_ros2_control/GazeboSimSystem"
     simulated_clock = True
+    camera = "pictures"
     settings = ["controllers.yaml", "gazebo.yaml"]  # the second adds to the first
-    needs = {"gz_ros2_control": "gz-ros2-control", "ros_gz_sim": "ros-gz-sim", "ros_gz_bridge": "ros-gz-bridge"}
+    needs = {"gz_ros2_control": "gz-ros2-control", "ros_gz_sim": "ros-gz-sim", "ros_gz_bridge": "ros-gz-bridge", **({"apriltag_ros": "apriltag-ros"} if SEES else {})}
 
     def describe(self, urdf, settings):
         """Gazebo runs the motor controllers itself, so the robot has to bring them along."""
@@ -91,13 +94,24 @@ class Gazebo:
         # Simulator and window start separately. Together, the simulator can wait forever for a window that is slow to open,
         # and ros_gz_sim's own launch file can leave Gazebo running after everything else stops.
         return [
-            gz("gazebo", simulator_closed, "-r", "-s", "empty.sdf"),
+            # Without a window there may be no screen either. Cameras can draw without one.
+            gz("gazebo", simulator_closed, "-r", "-s", *(["--headless-rendering"] if SEES and not window else []), os.path.join(os.path.dirname(settings[0]), "world.sdf") if SEES else "empty.sdf"),
             *([gz("gazebo_window", window_closed, "-g", "--gui-config", os.path.join(os.path.dirname(settings[0]), "gazebo.config"))] if window else []),
-            Node(package="ros_gz_bridge", executable="parameter_bridge", arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]),
+            Node(package="ros_gz_bridge", executable="parameter_bridge", arguments=[
+                "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
+                *(["/camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image", "/camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo"] if SEES else [])]),
+            *([detector(os.path.dirname(settings[0]))] if SEES else []),
             Node(package="ros_gz_sim", executable="create", arguments=["-topic", "robot_description", "-name", PACKAGE, "-z", START_HEIGHT]),
             *(Node(package="ros_gz_sim", executable="create", arguments=["-file", os.path.join(get_package_share_directory(PACKAGE), "things", name + ".sdf"), "-name", name])
               for name in THINGS),
         ]
+
+
+def detector(config):
+    """ROS's AprilTag detector: finds the tag in the camera's pictures and works out where it is. A real camera needs it too."""
+    from launch_ros.actions import Node
+    return Node(package="apriltag_ros", executable="apriltag_node", name="tag_detector", parameters=[os.path.join(config, "detector.yaml")],
+                remappings=[("image_rect", "/camera/image_raw"), ("camera_info", "/camera/camera_info")])
 
 
 MOTORS = {"pretend": Pretend(), "gazebo": Gazebo()}

@@ -1,6 +1,7 @@
 import type { Player } from "../player";
 import type { Change, Doc, Session } from "../session";
 import type { Poses, Values } from "../snippets";
+import type { TagSpot } from "../sight";
 import type { Viewer } from "../viewer";
 
 /** What the tabs share. Each tab draws its own panel, and calls these when people do things. */
@@ -20,6 +21,8 @@ export interface App {
   moved(): void;
   /** Takes in that the lesson's example is another program now. */
   replan(): void;
+  /** Puts the tag somewhere else: in the lesson that's open, or else in the person's own try-out. */
+  moveTag(tag: TagSpot): void;
   /** Plays what's on the stage, from the start. */
   play(): void;
   /** Opens the lesson about a snippet. */

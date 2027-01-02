@@ -22,6 +22,7 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectoryPoint
 
+from .camera import Camera
 from .motion import check_targets, drive_duration, read_joints, read_wheels, safe_duration, smooth
 from .report import write_report
 
@@ -30,6 +31,7 @@ CONTROLLER = "/joints_controller/follow_joint_trajectory"
 WHEELS = "/wheels_controller"
 CORRECTION = 2.0  # how eagerly driving catches up, per second
 CLOSE = {"m": 0.01, "degrees": 1.0}  # a drive or turn counts as done this near its goal...
+LOOKS = 3  # pictures without the tag before it's said not to be there
 SETTLED = 0.3  # ...for this many seconds, as a heavy robot can swing right past it
 
 
@@ -37,11 +39,17 @@ class Robot:
     def __init__(self):
         share = get_package_share_directory(PACKAGE)
         with open(os.path.join(share, "urdf", "robot.urdf"), encoding="utf-8") as f:
-            self.joints = read_joints(f.read())
+            urdf = f.read()
+        self.joints = read_joints(urdf)
         with open(os.path.join(share, "config", "settings.yaml"), encoding="utf-8") as f:
             settings = yaml.safe_load(f)
         with open(os.path.join(share, "config", "controllers.yaml"), encoding="utf-8") as f:
             self.wheels = read_wheels(yaml.safe_load(f))
+        camera = os.path.join(share, "config", "camera.yaml")  # only there if the program looks for the tag
+        self.camera = None
+        if os.path.exists(camera):
+            with open(camera, encoding="utf-8") as f:
+                self.camera = Camera(urdf, self.joints, yaml.safe_load(f))
         self.poses = settings["poses"]
         self.speed = float(settings["speed"])
         if not 0 < self.speed <= 1:
@@ -55,6 +63,14 @@ class Robot:
         self._doing = "starting the program"
         self._node.create_subscription(JointState, "/joint_states", self._on_joint_states, 10)
         self._controller = ActionClient(self._node, FollowJointTrajectory, CONTROLLER) if self.joints else None
+        self._tag = None  # where the tag was when it was last looked for, from the robot's own origin
+        self._pretend = self._node.declare_parameter("camera", "pretend").value == "pretend"
+        self._pictures, self._tags = [], {}  # when each picture was taken, and where the tag was in those that have it
+        if self.camera and not self._pretend:
+            from apriltag_msgs.msg import AprilTagDetectionArray
+            from tf2_msgs.msg import TFMessage
+            self._node.create_subscription(AprilTagDetectionArray, "/detections", self._on_detections, 10)
+            self._node.create_subscription(TFMessage, "/tf", self._on_transforms, 50)
         self._place = None  # x, y and facing, as counted by the wheels
         self._last_facing = 0.0
         self._facing = 0.0  # where it should be facing, so small errors don't add up over many turns
@@ -174,6 +190,47 @@ class Robot:
         self._last_facing += math.remainder(facing - self._last_facing, 2 * math.pi)
         self._place = at.x, at.y, self._last_facing
 
+    def sees_tag(self):
+        """Wait for a fresh picture, and say whether the tag is in it."""
+        if not self.camera:
+            raise ValueError("This project was exported without a camera. Add the snippet that finds the tag in the browser and export again.")
+        self._tag = None
+        if self._pretend:
+            self._tag = self.camera.pretend_to_see(self._target, self._place or (0.0, 0.0, 0.0))
+        else:
+            asked, heard = self._node.get_clock().now().nanoseconds, time.monotonic()
+            self._pictures, self._tags = [], {}
+            while True:
+                rclpy.spin_once(self._node, timeout_sec=0.1)
+                fresh = [stamp for stamp, _ in self._pictures if stamp >= asked]  # older ones were taken on the way here
+                found = [self._tags[stamp] for stamp, has_tag in self._pictures if stamp >= asked and has_tag and stamp in self._tags]
+                if found:
+                    ahead, left, up = found[0]
+                    m = self.camera.at(self.where())
+                    self._tag = [m[i][0] * ahead + m[i][1] * left + m[i][2] * up + m[i][3] for i in range(3)]
+                    break
+                if sum(1 for stamp, has_tag in self._pictures if stamp >= asked and not has_tag) >= LOOKS:
+                    break
+                if not fresh and time.monotonic() - heard > 30:
+                    raise RuntimeError("No pictures are coming from the camera. The messages above may say why.")
+        self._log("The camera sees the tag" if self._tag else "No tag here")
+        return self._tag is not None
+
+    def face_tag(self, seconds):
+        """Turn the camera so that the tag it just saw is in the middle of its picture."""
+        if self._tag is None:
+            raise RuntimeError("There's no tag to face. Look for it first, with robot.sees_tag().")
+        self.move_to(self.camera.facing(self._target if self._pretend else self.where(), self._tag), seconds)
+
+    def _on_detections(self, msg):
+        self._pictures = [*self._pictures[-20:], (_nanoseconds(msg.header.stamp), bool(msg.detections))]
+
+    def _on_transforms(self, msg):
+        for t in msg.transforms:
+            if t.child_frame_id == "tag":
+                at = t.transform.translation  # as cameras have it: x to the right, y down and z ahead
+                self._tags[_nanoseconds(t.header.stamp)] = (at.z, -at.x, -at.y)
+
     def wait(self, seconds):
         """Do nothing for a while, in the simulation's time if there is one."""
         self._log(f"Waiting {seconds:g} s")
@@ -218,6 +275,10 @@ class Robot:
 
     def _log(self, text):
         self._node.get_logger().info(text)
+
+
+def _nanoseconds(stamp):
+    return stamp.sec * 1_000_000_000 + stamp.nanosec
 
 
 def run(program):

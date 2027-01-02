@@ -4,11 +4,20 @@ import { type DrivenJoint, type Positions, type Robot, atRest, drivenJoints, fro
 import { type Place, START, type Wheels, drive, wheelTurns } from "./wheels";
 
 /** Go to these targets (degrees or metres), or drive this far (metres) or turn this much (degrees, to the left), taking at least this long. */
-export interface Move { targets?: Record<string, number>; distance?: number; turn?: number; seconds: number }
+export interface Move { targets?: Record<string, number>; distance?: number; turn?: number; seconds: number;
+  /** The call of `robot` that makes this move, if it isn't the usual one. */
+  by?: string;
+  /** Set if the program gives up after this move, and says this. */
+  ends?: string;
+}
+/** Where the robot is when a step begins. */
+export interface Moment { positions: Positions; place: Place }
 export interface Segment {
   from: Positions; to: Positions; start: number; duration: number; step: number;
   /** Where the robot sets off from, how far it drives (metres) and turns (radians). */
   place: Place; distance: number; turn: number;
+  /** What was asked for. */
+  move: Move;
 }
 
 /** A smooth start and stop peaks at 1.5x the average speed. */
@@ -23,14 +32,14 @@ export function driveDuration(w: Wheels, distance: number, turn: number, seconds
   return Math.max(seconds, (PEAK * rim) / (w.radius * w.speed * speed));
 }
 
-/** `steps[i]` holds the moves of program step i. `speed` is a fraction of each joint's own limit. */
-export function timeline(robot: Robot, steps: Move[][], speed: number, wheels: Wheels | null = null): Segment[] {
+/** `steps[i]` gives the moves of program step i, which may depend on where the robot is by then. `speed` is a fraction of each joint's own limit. */
+export function timeline(robot: Robot, steps: (Move[] | ((now: Moment) => Move[]))[], speed: number, wheels: Wheels | null = null): Segment[] {
   const joints = drivenJoints(robot);
   let from: Positions = { ...atRest(robot), ...Object.fromEntries([...(wheels?.left ?? []), ...(wheels?.right ?? [])].map((name) => [name, 0])) };
   let start = 0, place = START;
   const out: Segment[] = [];
-  steps.forEach((moves, step) => {
-    for (const m of moves) {
+  for (const [step, moves] of steps.entries()) {
+    for (const m of typeof moves === "function" ? moves({ positions: from, place }) : moves) {
       const to = { ...from }, distance = m.distance ?? 0, turn = ((m.turn ?? 0) * Math.PI) / 180;
       for (const j of joints) if (m.targets && j.name in m.targets) to[j.name] = fromShown(j, m.targets[j.name]);
       let duration = safeDuration(joints, from, to, m.seconds, speed);
@@ -38,12 +47,13 @@ export function timeline(robot: Robot, steps: Move[][], speed: number, wheels: W
         for (const [name, by] of Object.entries(wheelTurns(wheels, distance, turn))) to[name] += by;
         duration = driveDuration(wheels, distance, turn, duration, speed);
       }
-      out.push({ from, to, start, duration, step, place, distance, turn });
+      out.push({ from, to, start, duration, step, place, distance, turn, move: m });
       start += duration;
       from = to;
       place = drive(place, distance, turn);
+      if (m.ends) return out;
     }
-  });
+  }
   return out;
 }
 /** How fast a move gets at its fastest: 1 is the top speed of the joint, or wheel, that it asks most of. */

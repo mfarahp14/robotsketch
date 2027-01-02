@@ -125,6 +125,15 @@ describe("coming back later", () => {
     expect(s.doc.speed).toBe(0.8);
     expect(s.doc.source).toMatchObject({ vars: { base: 0.15, fore: 0.25 } });
   });
+  it("keeps the camera and the tag, unless they make no sense any more", () => {
+    const t = store(), s = new Session(t.s), camera = { link: "hand", way: "y" as const }, tag = { away: 1, left: 30, up: 0.5 };
+    s.change((d) => { d.camera = camera; d.tag = tag; });
+    expect(reopened(t).doc).toMatchObject({ camera, tag });
+    for (const [what, wrong] of [["camera", { link: "gone", way: "y" }], ["camera", { link: "hand", way: "up" }], ["tag", { away: 99, left: 30, up: 0.5 }], ["tag", { away: 1 }], ["tag", null]] as const) {
+      const t = store(); new Session(t.s).change((d) => { d.camera = camera; d.tag = tag; });
+      expect(reopened(t, (d) => { d[what] = wrong; }).doc[what], JSON.stringify(wrong)).toBeUndefined();
+    }
+  });
   it("opens saves from before files were tracked", () => {
     const t = store();
     new Session(t.s).openUrdf(bot("a"), files(0.1));

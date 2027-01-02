@@ -6,6 +6,7 @@ import { icon } from "../icons";
 import { KINDS, LIBRARY, type RealRobot, download, offered } from "../library";
 import { rangeChanged, rangeMark, sizeMark } from "../marks";
 import { PRESETS, type Variable } from "../presets";
+import { type Way, cameraParts, outwards, ownCamera, waysOf } from "../sight";
 import { standOf, twoLegged } from "../stance";
 import type { App } from "./app";
 
@@ -101,7 +102,7 @@ export function robotTab(app: App) {
       h("p", { className: "soft hint" }, "A URDF file describes a robot. If yours comes with 3D models, import the whole folder or a zip."));
   }
   /** What's open comes first, unless there's a choice to make. */
-  const sections = () => (session.doc.source.kind === "import" && choices.length < 2 ? [importedSection(), checkupSection(), chooseSection()] : [chooseSection(), importedSection(), checkupSection(), variablesSection()]);
+  const sections = () => (session.doc.source.kind === "import" && choices.length < 2 ? [importedSection(), checkupSection(), cameraSection(), chooseSection()] : [chooseSection(), importedSection(), checkupSection(), variablesSection(), cameraSection()]);
 
   let sought = "", soughtKind = "";
   function librarySection() {
@@ -153,6 +154,20 @@ export function robotTab(app: App) {
         robot.warnings.length > 0 && h("details", {}, h("summary", {}, count(robot.warnings.length, "other note")), h("ul", {}, ...robot.warnings.map((w) => h("li", {}, w))))));
   }
 
+  /** Which part the camera is on, and which way it looks. Using it shows what the camera sees. */
+  function cameraSection() {
+    const { robot, measures, doc, ctx: { sight } } = session, own = ownCamera(robot), parts = [...new Set([...(own ? [own.link] : []), ...cameraParts(robot)])], spot = doc.camera ?? own;
+    if (!parts.length) return null;
+    const on = h("select", { id: "camera", onchange: () => { const link = on.value; change((d) => { if (!link || link === own?.link) delete d.camera; else d.camera = { link, way: outwards(robot, measures, link) }; }); } },
+      !own && h("option", { value: "" }, "No camera"), ...parts.map((p) => h("option", { value: p }, p === own?.link ? `${p} (its own)` : p)));
+    on.value = spot?.link ?? "";
+    const way = spot && h("select", { id: "camera-way", onchange: () => change((d) => { d.camera = { link: spot.link, way: way!.value as Way }; }) }, ...waysOf(robot, spot.link).map(([w, name]) => h("option", { value: w }, name)));
+    if (way) way.value = spot.way;
+    const out = h("section", {}, h("h2", {}, "Where's its camera?"), h("p", { className: "soft" }, "With one, it can look for things. Ways are as the robot stands at rest."),
+      h("div", { className: "pair" }, h("div", { className: "field" }, h("label", { for: "camera" }, "On this part"), on), way && h("div", { className: "field" }, h("label", { for: "camera-way" }, "Looking"), way)));
+    if (typeof sight !== "string") whileUsed(out, () => { app.viewer?.watch(sight, true); app.moved(); }, () => { app.viewer?.watch(session.sight); app.moved(); });
+    return out;
+  }
   function variablesSection() {
     const s = session.doc.source;
     if (s.kind !== "preset") return null;

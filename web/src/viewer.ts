@@ -6,10 +6,12 @@ import type { Assets } from "./assets";
 import { BLOCK_COLOUR, type Block, TABLE_COLOUR, blockAt } from "./block";
 import { still } from "./dom";
 import { type Area, MARKED, Outlines, Shadows, Squares, Trail, flat, lights } from "./drawing";
+import { Lookout } from "./lookout";
 import type { Mark } from "./marks";
 import { loadMesh, painting } from "./meshes";
 import { PAPERS, paperFor } from "./paper";
 import { FRONT } from "./stick";
+import { type Sight, TAG_RANGE, type TagSpot } from "./sight";
 import type { Stand, Trace } from "./trace";
 import { type Place, START, baseMatrix } from "./wheels";
 import { type Positions, type Robot, type Shape, forwardKinematics, poseMatrix } from "./robot";
@@ -31,6 +33,7 @@ export class Viewer {
   private block: Block | null = null;
   private things = new THREE.Group(); // the block, and then the tables it stands on
   private drawn = new THREE.Group().add(this.body, this.things);
+  private lookout: Lookout;
   private robot: Robot | null = null;
   private squares = new Squares();
   private shadows = new Shadows();
@@ -57,7 +60,9 @@ export class Viewer {
     this.renderer.autoClear = false;
     this.body.matrixAutoUpdate = false;
     this.scene.add(...lights(), this.squares, this.drawn);
-    this.ink.add(this.trail = new Trail(this.renderer.getPixelRatio()));
+    this.lookout = new Lookout(host);
+    this.drawn.add(this.lookout.sign);
+    this.ink.add(this.trail = new Trail(this.renderer.getPixelRatio()), this.lookout.lines);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("change", () => this.draw());
     let held = { far: 0, at: new THREE.Vector3() };
@@ -65,6 +70,7 @@ export class Viewer {
     this.controls.addEventListener("start", () => { held = { far: far(), at: this.controls.target.clone() }; });
     this.controls.addEventListener("end", () => { if (Math.abs(far() / held.far - 1) > 0.01 || held.at.distanceTo(this.controls.target) > held.far * 0.01) this.follows = false; });
     this.tapping();
+    this.dragging();
     painting.arrived = () => this.draw();
     const sized = new ResizeObserver(() => this.resize());
     sized.observe(host);
@@ -105,6 +111,8 @@ export class Viewer {
       this.things.add(box);
     }
   }
+  /** Shows what its camera sees, and the tag it looks for, from the next `pose` on. With `alone`, only what it sees. Null shows neither. */
+  watch(sight: Sight | null, alone = false): void { this.lookout.watch(sight, alone); }
   /** Puts the robot on paper of its own. One that's new here is drawn line by line. */
   present(isNew: boolean): void {
     this.paper = paperFor(this.robot!.name, this.colours());
@@ -139,6 +147,46 @@ export class Viewer {
 
   /** Called when a part is tapped, with the place on it in the part's own frame. Dragging only turns the view. */
   tapped: ((link: string, point: [number, number, number]) => void) | null = null;
+  /** Called when the tag was dragged to another place. */
+  tagged: ((tag: TagSpot) => void) | null = null;
+  /** Lets people drag the tag over the floor. It comes before turning the view, which would begin at the same press. */
+  private dragging(): void {
+    const canvas = this.renderer.domElement, ray = new THREE.Raycaster(), { sign } = this.lookout;
+    const aim = (e: PointerEvent) => {
+      const r = canvas.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.camera);
+    };
+    /** The sheet is thin, so a finger that only just misses it has it too. */
+    const on = (e: PointerEvent) => { aim(e); const box = new THREE.Box3().setFromObject(sign).expandByScalar(0.03); return sign.visible && this.tagged && ray.ray.intersectsBox(box) ? box : null; };
+    let held: { plane: THREE.Plane; off: THREE.Vector3; up: number; spot: TagSpot | null } | null = null;
+    const point = (plane: THREE.Plane) => ray.ray.intersectPlane(plane, new THREE.Vector3());
+    this.host.addEventListener("pointerdown", (e) => {
+      if (e.target !== canvas || e.button || !e.isPrimary || !on(e)) return;
+      const at = new THREE.Vector3().setFromMatrixPosition(sign.matrixWorld), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -at.z), from = point(plane);
+      if (!from) return;
+      held = { plane, off: at.clone().sub(from), up: at.z, spot: null };
+      this.controls.enabled = false;
+      canvas.setPointerCapture(e.pointerId);
+      e.stopPropagation();
+    }, true);
+    canvas.addEventListener("pointermove", (e) => {
+      if (!held) { if (e.pointerType === "mouse" && !e.buttons) canvas.classList.toggle("movable", !!on(e)); return; }
+      aim(e);
+      const p = point(held.plane)?.add(held.off);
+      if (!p) return;
+      held.spot = { away: Number(Math.min(TAG_RANGE.away.max, Math.max(TAG_RANGE.away.min, Math.hypot(p.x, p.y))).toFixed(2)), left: Math.round((Math.atan2(p.y, p.x) * 180) / Math.PI), up: Number(held.up.toFixed(2)) };
+      this.lookout.hold(held.spot);
+      this.draw();
+    });
+    const drop = () => {
+      const spot = held?.spot;
+      if (held) this.controls.enabled = true;
+      held = null;
+      if (spot) this.tagged!(spot);
+    };
+    canvas.addEventListener("pointerup", drop);
+    canvas.addEventListener("pointercancel", () => { if (held) held.spot = null; this.lookout.hold(null); drop(); this.draw(); });
+  }
   /** Called when a mouse comes over another part, or over none. Says whether that part can be tapped. */
   hovered: ((link: string | null) => boolean) | null = null;
 
@@ -210,6 +258,7 @@ export class Viewer {
       const thing = this.things.children[0], at = blockAt(this.block, now ?? 0, new Map([...this.links].map(([name, g]) => [name, g.matrixWorld])));
       at.decompose(thing.position, thing.quaternion, thing.scale);
     }
+    this.lookout.pose(positions, place);
     this.look();
   }
 
@@ -293,11 +342,29 @@ export class Viewer {
     this.trail.fade(plan);
     this.picture(camera, box, colours);
     renderer.render(this.ink, camera);
+    const sees = colours >= 1 && this.lookout.picture(this.host);
+    if (sees) this.through(sees);
     this.marks.draw((link, point) => {
       const { x, y, z } = this.links.get(link)!.localToWorld(new THREE.Vector3(...point)).project(camera);
       return { x: ((x + 1) / 2) * this.size.w, y: ((1 - y) / 2) * this.size.h, z };
     });
     if (plan < 1) this.draw();
+  }
+  /** Draws what the robot's own camera sees in its frame, like the rest of the drawing but on lighter paper. */
+  private through({ area, eye }: NonNullable<ReturnType<Lookout["picture"]>>): void {
+    const { renderer, scene, squares, outlines } = this, { x, y, w, h } = area;
+    eye.updateProjectionMatrix();
+    squares.visible = false;
+    outlines.find(renderer, scene, eye, area, 0.8);
+    renderer.setScissor(x, y, w, h);
+    renderer.setScissorTest(true);
+    renderer.setClearColor(new THREE.Color(this.paper).lerp(new THREE.Color("#fff"), 0.55), 1);
+    renderer.clear();
+    renderer.setClearColor("#000", 0);
+    squares.visible = true;
+    renderer.render(scene, eye);
+    renderer.setScissorTest(false);
+    outlines.ink(renderer, area);
   }
   /** Draws the robot, which takes up `box`, on the floor. `dark` is how much of its shadow there is, and `weight` how thick its lines are. */
   private picture(camera: THREE.PerspectiveCamera, box: THREE.Box3, dark: number, weight = 1): void {

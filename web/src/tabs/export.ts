@@ -22,14 +22,14 @@ export function exportTab({ session, viewer }: App) {
   let calls: number[] = []; // the line of Python that does each step
 
   function draw(found: string[][]) {
-    const { robot, assets, measures, block, doc: { fixed, poses, steps, repeat, speed } } = session, pkg = packageName(robot.name);
+    const { robot, assets, measures, block, sight, doc: { fixed, poses, steps, repeat, speed } } = session, pkg = packageName(robot.name);
     const blocked = found.some((p) => p.length), why = !session.canMove ? "This robot has no wheels to drive on and no joints with limits, so there is nothing for ROS to move." : blocked ? "Fix the steps marked in red before exporting to ROS 2." : "", lines = programLines(steps, repeat);
     calls = lines.flatMap((l, i) => (/^ +robot\.step\(/.test(l) ? [i + 1] : []));
     return [
       h("section", {}, h("h2", {}, "Take it to ROS 2"),
         h("p", { className: "soft" }, "You get a project that builds and runs with one command, with pretend motors or in the Gazebo physics simulator. Needs ROS 2 Jazzy."),
         h("div", { className: "row gap" },
-          button("export-ros", "Export ROS 2 project", () => why ? notify(why) : download(`${pkg}.zip`, zip(rosWorkspace({ robot, assets, measures, fixed, poses, steps, repeat, speed, paper: viewer?.paper, block: typeof block === "string" ? null : block }))), { className: "main", "aria-disabled": !!why }, "out"),
+          button("export-ros", "Export ROS 2 project", () => why ? notify(why) : download(`${pkg}.zip`, zip(rosWorkspace({ robot, assets, measures, fixed, poses, steps, repeat, speed, paper: viewer?.paper, block: typeof block === "string" ? null : block, sight }))), { className: "main", "aria-disabled": !!why }, "out"),
           button("export-urdf", "Export URDF", () => download(`${robot.name.replace(/[^\w-]+/g, "_")}.urdf`, robot.xml))),
         session.findings.some((f) => f.level === "breaks") && h("p", { className: "bad" }, "The check-up found problems that will show up in Gazebo."),
         why && h("p", { className: "bad" }, why),

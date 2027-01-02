@@ -1,17 +1,19 @@
 // Writes a ROS 2 workspace for a robot and its program. Opinionated on purpose: one
 // layout, one controller, one start command. Returns files only; zipping is the caller's job.
-import { Box3, Color, Vector3 } from "three";
+import { Box3, Color, Euler, Vector3 } from "three";
 import { type Assets, findAsset } from "../assets";
 import { BLOCK_COLOUR, type Block, TABLE_COLOUR, type Upright } from "../block";
 import { limbsOf, spaceOf, standing } from "../stance";
 import { type Wheels, findWheels } from "../wheels";
 import { collidable } from "../meshes";
 import { PAPERS, rgb } from "../paper";
+import { PICTURE, type Sight, TAG_SIZE, tagMatrix } from "../sight";
 import { type Measures, estimate } from "../solids";
 import { edit, n } from "../urdf-edit";
 import { type DrivenJoint, type Robot, drivenJoints, restOf, toShown } from "../robot";
 import { type Poses, SNIPPETS, type Step, snippetById } from "../snippets";
 import readmeTemplate from "./README.template.md?raw";
+import cameraPy from "./camera.py?raw";
 import motionPy from "./motion.py?raw";
 import motorsPy from "./motors.py?raw";
 import reportPy from "./report.py?raw";
@@ -20,12 +22,16 @@ import launchPy from "./start.launch.py?raw";
 import startSh from "./start.sh?raw";
 import gazeboConfig from "./gazebo.config?raw";
 import viewRviz from "./view.rviz?raw";
+import { WORLD, tagPdf, tagPng, tagSdf } from "./tag";
 
 /** What the 3D views should look at, at rest. */
 interface View { centre: Vector3; size: number }
 
-/** `paper` is the colour the robot is drawn on, which ROS's 3D view takes over, and `block` is what there is to pick up in Gazebo. */
-export interface Project { robot: Robot; assets: Assets; measures: Measures; fixed: boolean; poses: Poses; steps: Step[]; repeat: boolean; speed: number; paper?: string; block?: Block | null }
+/** `paper` is the colour the robot is drawn on, which ROS's 3D view takes over, `block` is what there is to pick up in Gazebo, and `sight` the camera and the tag, if the program looks for it. */
+export interface Project { robot: Robot; assets: Assets; measures: Measures; fixed: boolean; poses: Poses; steps: Step[]; repeat: boolean; speed: number; paper?: string; block?: Block | null; sight?: Sight | null }
+
+/** What the camera is called in the exported URDF. camera.py and Gazebo find it by this. */
+const CAMERA = "robotsketch_camera";
 
 /** ROS package names allow lowercase letters, digits and single underscores. The suffix
  *  also keeps the name clear of Python keywords and existing packages. */
@@ -46,7 +52,7 @@ const isOldMotors = (el: Element) => el.tagName === "ros2_control"
 /** Plugins for the old Gazebo. The new one has none of them, and some robots don't load at all with them in. */
 const isOldPlugin = (el: Element) => el.tagName === "plugin" && /gazebo/i.test(el.getAttribute("filename") ?? "");
 
-export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "poses" | "steps" | "repeat" | "speed" | "block">, pkg: string, wheels: Wheels | null):
+export function urdfForRos({ robot, assets, measures, fixed, sight }: Omit<Project, "poses" | "steps" | "repeat" | "speed" | "block">, pkg: string, wheels: Wheels | null):
   { xml: string; meshes: Map<string, Uint8Array>; root: string; height: number; view: View } {
   const meshes = new Map<string, Uint8Array>();
   const safe = (path: string) => path.replace(/[^\w./-]/g, "_");
@@ -103,6 +109,12 @@ export function urdfForRos({ robot, assets, measures, fixed }: Omit<Project, "po
       // ROS's wheel controller expects every wheel to turn forwards the same way round.
       if (wheels?.backwards.includes(j.name)) x.child(x.joint(j.name), "axis")?.setAttribute("xyz", j.axis.map((v) => n(-v || 0)).join(" "));
       if (limit && !limit.getAttribute("effort")) limit.setAttribute("effort", "10"); // required by ROS's URDF reader
+    }
+    if (sight) {
+      const m = sight.mount, { x: roll, y: pitch, z: yaw } = new Euler().setFromRotationMatrix(m, "ZYX"), at = new Vector3().setFromMatrixPosition(m);
+      const view = x.make("camera", {}, x.make("horizontal_fov", {}, n((PICTURE.across * Math.PI) / 180)), x.make("image", {}, x.make("width", {}, String(PICTURE.width)), x.make("height", {}, String(PICTURE.height))), x.make("clip", {}, x.make("near", {}, "0.02"), x.make("far", {}, "30")));
+      x.top.append(x.make("link", { name: CAMERA }), "\n", x.make("joint", { name: `${CAMERA}_mount`, type: "fixed" }, x.make("parent", { link: sight.spot.link }), x.make("child", { link: CAMERA }), x.make("origin", { xyz: [at.x, at.y, at.z].map((v) => n(v)).join(" "), rpy: [roll, pitch, yaw].map((v) => n(v, 10)).join(" ") })), "\n",
+        x.make("gazebo", { reference: CAMERA }, x.make("sensor", { name: CAMERA, type: "camera" }, x.make("topic", {}, "camera/image_raw"), x.make("update_rate", {}, "10"), x.make("always_on", {}, "1"), view)), "\n");
     }
     // Simulators hold a link called "world" still. A base that reaches below its own origin is raised onto the ground.
     if (bolt) x.top.append(x.make("link", { name: "world" }), x.make("joint", { name: "world_to_base", type: "fixed" },
@@ -223,6 +235,36 @@ ${joints.map((j) => `      ${lit(j.name)}: {p: 10.0, i: 0.0, d: 0.0, ff_velocity
   ros__parameters: {}
 `}`;
 
+/** What the program needs to know to look for the tag. The place of the tag is only for pretend motors: with pictures, the robot has to find it. */
+function cameraYaml({ tag }: Sight, height: number, centre: [number, number]): string {
+  const at = new Vector3().setFromMatrixPosition(tagMatrix(tag));
+  return `# How wide the black square of your printed tag is, in metres. Measure it: the distance to the tag is worked out from this.
+tag_size: ${TAG_SIZE}
+
+# Pretend motors have no camera, so the program works out whether it would see a tag that stands here (metres, from where the
+# robot starts). In Gazebo and on a real robot this isn't used.
+pretend:
+  tag: [${[at.x, at.y, at.z - height].map((v) => n(v)).join(", ")}]
+  tag_faces: ${n(tag.left + 180)}
+  turns_about: [${centre.map((v) => n(v)).join(", ")}]
+  sees_across: ${PICTURE.across}
+  width: ${PICTURE.width}
+  height: ${PICTURE.height}
+`;
+}
+const detectorYaml = `# For ROS's AprilTag detector (apriltag_ros).
+/**:
+  ros__parameters:
+    family: "36h11"
+    size: ${TAG_SIZE}  # the same as tag_size in camera.yaml
+    max_hamming: 0  # no guessing at squares it can't read
+    tag:
+      ids: [0]
+      frames: ["tag"]
+    detector:
+      decimate: 1.0  # 2.0 is faster, but misses tags beyond about 1.5 metres
+`;
+
 /** A box for Gazebo. With `loose` it can be picked up; otherwise it stands where it is. */
 function boxSdf(name: string, { size, at, yaw }: Upright, colour: string, loose: boolean): string {
   const box = `<geometry><box><size>${size.map((v) => n(v)).join(" ")}</size></box></geometry>`, paint = [...new Color(colour).convertLinearToSRGB().toArray().map((v) => v.toFixed(2)), 1].join(" ");
@@ -256,7 +298,25 @@ Keep that terminal selected and use the keys it lists. Other ROS tools can drive
 The robot only knows how far its wheels have turned. If they slip or scrub, it ends up a little off without noticing, and that adds up over a long drive.
 `;
 
-const packageXml = (pkg: string) => `<?xml version="1.0"?>
+/** Said in the README of robots that look for the tag. */
+const seeingMd = `
+## What the camera does
+
+The program looks for a printed tag. \`tag.pdf\` is that tag: print it at 100%, so that the black square is 16 cm wide.
+
+- **Pretend motors** have no camera, so the program works out what it would see.
+- **Gazebo** draws pictures, and ROS's AprilTag detector finds the tag in them. Nobody tells the robot where the tag is. To see the pictures, open a second terminal and run:
+
+      sudo apt install ros-jazzy-rqt-image-view
+      source /opt/ros/jazzy/setup.bash
+      ros2 run rqt_image_view rqt_image_view /camera/image_raw
+
+- **A real camera** has to publish \`/camera/image_raw\` and \`/camera/camera_info\`. Calibrate it first, or the distances will be off.
+
+In your own program, \`robot.sees_tag()\` says whether the tag is in the picture, and \`robot.face_tag(seconds=1)\` then turns to face it.
+`;
+
+const packageXml = (pkg: string, sees: boolean) => `<?xml version="1.0"?>
 <package format="3">
   <name>${pkg}</name>
   <version>0.1.0</version>
@@ -265,7 +325,7 @@ const packageXml = (pkg: string) => `<?xml version="1.0"?>
   <license>MIT</license>
 
 ${["ament_index_python", "control_msgs", "controller_manager", "diff_drive_controller", "geometry_msgs", "gz_ros2_control", "hardware_interface", "joint_state_broadcaster", "joint_trajectory_controller",
-    "launch", "launch_ros", "nav_msgs", "python3-yaml", "rclpy", "robot_state_publisher", "ros_gz_bridge", "ros_gz_sim", "rviz2", "sensor_msgs", "trajectory_msgs"]
+    "launch", "launch_ros", ...(sees ? ["apriltag_msgs", "apriltag_ros", "tf2_msgs"] : []), "nav_msgs", "python3-yaml", "rclpy", "robot_state_publisher", "ros_gz_bridge", "ros_gz_sim", "rviz2", "sensor_msgs", "trajectory_msgs"]
     .map((d) => `  <exec_depend>${d}</exec_depend>`).join("\n")}
 
   <export><build_type>ament_python</build_type></export>
@@ -321,17 +381,17 @@ export function rosWorkspace(p: Project): Map<string, string | Uint8Array> {
     ...(joints.length ? [[`robot.move_to({${lit(joints[0].name)}: ${restOf(joints[0]) ? float(round(toShown(joints[0], restOf(joints[0])))) : 0}}, seconds=2)`, "degrees and metres"], ["robot.where()", "where every joint is now"]] : []),
     ...(wheels ? [["robot.drive(0.5, seconds=2)", "metres, minus for backwards"], ["robot.turn(90, seconds=2)", "degrees to the left, minus for right"]] : []),
   ];
-  const things = p.block ? [["block", boxSdf("block", p.block, BLOCK_COLOUR, true)], ...p.block.tables.map((t, i) => [`table_${i + 1}`, boxSdf(`table_${i + 1}`, t, TABLE_COLOUR, false)])] : [];
+  const things = [...(p.sight ? [["tag", tagSdf(p.sight.tag, pkg, "0.96 0.96 0.98 1")]] : []), ...(p.block ? [["block", boxSdf("block", p.block, BLOCK_COLOUR, true)], ...p.block.tables.map((t, i) => [`table_${i + 1}`, boxSdf(`table_${i + 1}`, t, TABLE_COLOUR, false)])] : [])];
   const fill = (s: string) => s.replaceAll("__PACKAGE__", pkg).replaceAll("__ROOT__", () => lit(root)).replaceAll("__STILL__", () => (wheels ? "odom" : lit(root)))
     .replaceAll("__CELLS__", wheels ? "200" : "20").replaceAll("__FLOOR__", p.fixed ? "0" : n(-standing(p.robot, p.measures, false)))
     .replaceAll("__PICKING__", p.block ? " There's a yellow block to pick up, on a table." : "")
     .replaceAll("__DRIVING__", wheels ? drivingMd : "").replaceAll("__EXAMPLES__", () => examples.map(([code, says]) => `    ${code.padEnd(44)} # ${says}`).join("\n"))
-    .replaceAll("__THINGS__", lit(things.map(([name]) => name))).replaceAll("__HEIGHT__", n(height)).replaceAll("__CAMERA__", camera).replaceAll("__DISTANCE__", n(away)).replaceAll("__FOCUS__", `{X: ${n(c.x)}, Y: ${n(c.y)}, Z: ${n(c.z)}}`).replaceAll("__TITLE__", pkg).replaceAll("__PAPER__", rgb(p.paper ?? PAPERS.sky).join("; "));
+    .replaceAll("__SEES__", p.sight ? "True" : "False").replaceAll("__SEEING__", p.sight ? seeingMd : "").replaceAll("__THINGS__", lit(things.map(([name]) => name))).replaceAll("__HEIGHT__", n(height)).replaceAll("__CAMERA__", camera).replaceAll("__DISTANCE__", n(away)).replaceAll("__FOCUS__", `{X: ${n(c.x)}, Y: ${n(c.y)}, Z: ${n(c.z)}}`).replaceAll("__TITLE__", pkg).replaceAll("__PAPER__", rgb(p.paper ?? PAPERS.sky).join("; "));
   const ws = `${pkg}_ws`, src = `${ws}/src/${pkg}`, code = `${src}/${pkg}`;
   const files = new Map<string, string | Uint8Array>([
     [`${ws}/README.md`, fill(readmeTemplate)],
     [`${ws}/start.sh`, fill(startSh)],
-    [`${src}/package.xml`, packageXml(pkg)],
+    [`${src}/package.xml`, packageXml(pkg, !!p.sight)],
     [`${src}/setup.py`, setupPy(pkg)],
     [`${src}/setup.cfg`, `[develop]\nscript_dir=$base/lib/${pkg}\n[install]\ninstall_scripts=$base/lib/${pkg}\n`],
     [`${src}/resource/${pkg}`, ""],
@@ -342,8 +402,11 @@ export function rosWorkspace(p: Project): Map<string, string | Uint8Array> {
     [`${src}/config/gazebo.config`, fill(gazeboConfig)],
     [`${src}/config/view.rviz`, fill(viewRviz)],
     ...things.map(([name, sdf]): [string, string] => [`${src}/things/${name}.sdf`, sdf]),
+    ...(p.sight ? [[`${ws}/tag.pdf`, tagPdf()], [`${src}/things/tag.png`, tagPng()], [`${src}/config/world.sdf`, WORLD], [`${src}/config/detector.yaml`, detectorYaml],
+      [`${src}/config/camera.yaml`, cameraYaml(p.sight, p.fixed ? 0 : standing(p.robot, p.measures, false), wheels?.centre ?? [0, 0])]] as [string, string | Uint8Array][] : []),
     [`${src}/launch/start.launch.py`, fill(launchPy)],
     [`${code}/__init__.py`, ""],
+    [`${code}/camera.py`, cameraPy],
     [`${code}/motion.py`, motionPy],
     [`${code}/motors.py`, fill(motorsPy)],
     [`${code}/report.py`, reportPy],

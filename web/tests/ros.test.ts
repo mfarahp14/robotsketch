@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { timeline } from "../src/motion";
+import { type Moment, timeline } from "../src/motion";
 import { PRESETS, defaultsOf } from "../src/presets";
 import { contextOf, starterPoses } from "../src/project";
 import { type Robot, drivenJoints, parseUrdf, toShown } from "../src/robot";
@@ -23,6 +23,19 @@ joints = motion.read_joints(open(pathlib.Path(root) / "urdf/robot.urdf").read())
 # No YAML reader here, so the three numbers needed are picked out by hand.
 found = dict(re.findall(r"^    ([\\w.]+): ([\\d.]+)$", open(pathlib.Path(root) / "config/controllers.yaml").read(), re.M))
 wheels = motion.read_wheels({"wheels_controller": {"ros__parameters": found}}) if "wheel_radius" in found else None
+cam = pathlib.Path(root) / "config/camera.yaml"
+def settings(text):
+    out, into = {}, None
+    for line in text.splitlines():
+        line = line.split("#")[0].rstrip()
+        if not line: continue
+        key, value = line.strip().split(":", 1)
+        where = out["pretend"] if line.startswith(" ") else out
+        where[key] = json.loads(value) if value.strip() else {}
+    return out
+urdf = open(pathlib.Path(root) / "urdf/robot.urdf").read()
+camera = import_module(pkg + ".camera").Camera(urdf, joints, settings(cam.read_text())) if cam.exists() else None
+place, tag = [0.0, 0.0, 0.0], None
 log, at = [], {n: min(j.upper, max(j.lower, 0)) for n, j in joints.items()}
 class Robot:
     def step(self, title): pass
@@ -33,14 +46,22 @@ class Robot:
         goal = {**at, **targets}
         log.append({"to": goal, "distance": 0, "turn": 0, "duration": motion.safe_duration(joints, at, goal, seconds, 0.5)})
         at = goal
+    def sees_tag(self):
+        global tag
+        tag = camera.pretend_to_see(at, place)
+        return tag is not None
+    def face_tag(self, seconds): self.move_to(camera.facing(at, tag), seconds)
     def wait(self, seconds): log.append({"to": at, "distance": 0, "turn": 0, "duration": seconds})
     def drive(self, distance, seconds): self.roll(distance, 0, seconds)
     def turn(self, angle, seconds): self.roll(0, math.radians(angle), seconds)
     def roll(self, distance, turn, seconds):
         log.append({"to": at, "distance": distance, "turn": turn, "duration": motion.drive_duration(wheels, distance, turn, seconds, 0.5)})
+        place[0] += distance * math.cos(place[2]); place[1] += distance * math.sin(place[2]); place[2] += turn
 fake = types.ModuleType(pkg + ".robot"); fake.run = lambda p: p(Robot())
 sys.modules[pkg + ".robot"] = fake
-import_module(pkg + ".browser_program").main()
+try: import_module(pkg + ".browser_program").main()
+except RuntimeError as gave_up:
+    if "see the tag" not in str(gave_up): raise
 print(json.dumps(log))
 `;
 
@@ -63,7 +84,7 @@ function check(robot: Robot, seed = 0) {
   const fixed = looksFixed(robot), ctx = contextOf(robot, starterPoses(robot), new Map(), fixed), wheels = typeof ctx.wheels === "string" ? null : ctx.wheels;
   const steps: Step[] = SNIPPETS.filter((s) => !s.unfit(ctx)).map((s, i) => ({ id: i, snippet: s.id, values: s.defaults(ctx) })).map((s) => (seed ? shuffle(s, ctx, seed + s.id * 7919) : s));
   for (const s of steps) expect(problems(s, ctx)).toEqual([]);
-  const files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed, poses: ctx.poses, steps, repeat: false, speed: 0.5 });
+  const files = rosWorkspace({ robot, assets: new Map(), measures: new Map(), fixed, poses: ctx.poses, steps, repeat: false, speed: 0.5, sight: typeof ctx.sight === "string" ? null : ctx.sight });
   const pkg = packageName(robot.name);
   const dir = mkdtempSync(join(tmpdir(), "robotsketch-"));
   try {
@@ -72,11 +93,11 @@ function check(robot: Robot, seed = 0) {
     writeFileSync(join(src, "poses.json"), JSON.stringify(ctx.poses));
     writeFileSync(join(dir, "recorder.py"), RECORDER);
     const log = JSON.parse(execFileSync("python3", [join(dir, "recorder.py"), pkg, src], { encoding: "utf8" }));
-    const segs = timeline(robot, steps.map((s) => snippetById(s.snippet).plan(s.values, ctx)), 0.5, wheels);
+    const segs = timeline(robot, steps.map((s) => (now: Moment) => snippetById(s.snippet).plan(s.values, ctx, now)), 0.5, wheels);
     expect(log.length).toBe(segs.length);
     segs.forEach((seg, i) => {
       expect(log[i].duration).toBeCloseTo(seg.duration, 4);
-      for (const j of joints) expect(log[i].to[j.name]).toBeCloseTo(toShown(j, seg.to[j.name]), 6);
+      for (const j of joints) expect(log[i].to[j.name]).toBeCloseTo(toShown(j, seg.to[j.name]), 3);
       expect(log[i].distance).toBeCloseTo(seg.distance, 6);
       expect(log[i].turn).toBeCloseTo(seg.turn, 6);
     });

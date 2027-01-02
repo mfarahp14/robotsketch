@@ -64,6 +64,11 @@ const app: App = {
     lesson.mark(example!);
     render();
   },
+  moveTag(tag) {
+    if (!example) return app.change((d) => { d.tag = tag; });
+    example.moveTag(tag);
+    app.replan();
+  },
   play() {
     (example?.player ?? player).seek(0);
     stage.play();
@@ -233,6 +238,7 @@ addEventListener("drop", (e) => {
 if (app.viewer) {
   const posing = () => tab === "poses" && !example;
   app.viewer.tapped = (link, point) => { if (posing()) poses.tapped(link, point); };
+  app.viewer.tagged = (tag) => app.moveTag(tag);
   app.viewer.hovered = (link) => posing() && poses.hovered(link);
 }
 if (import.meta.env.DEV) Object.assign(window, { portrait: (...of: Parameters<Viewer["portrait"]>) => app.viewer?.portrait(...of) }); // for library/pictures.mjs

@@ -13,7 +13,7 @@ This builds the project, opens the 3D view and runs the program you made in the 
     bash start.sh gazebo
 
 The same program, in the Gazebo simulator. Here parts have weight, motors have limited strength and things can collide, so it shows problems that pretend motors hide.__PICKING__ If a step fails, the last lines on screen say which one and why.
-__DRIVING__
+__DRIVING____SEEING__
 ## Write your own program
 
     bash start.sh mine          # or: bash start.sh gazebo mine

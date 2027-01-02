@@ -1,3 +1,4 @@
+import { START } from "../src/wheels";
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { PRESETS, defaultsOf } from "../src/presets";
@@ -50,7 +51,7 @@ it("starts joints that only slide millimetres with a move you can see", () => {
 
 describe("picking up and putting down", () => {
   it("finds the gripper, and keeps it closed on the way", () => {
-    const ctx = open("slide_gripper"), s = step("pick_and_place", ctx), moves = snippetById(s.snippet).plan(s.values, ctx), grip = s.values.joint as string;
+    const ctx = open("slide_gripper"), s = step("pick_and_place", ctx), moves = snippetById(s.snippet).plan(s.values, ctx, { positions: {}, place: START }), grip = s.values.joint as string;
     expect(grip).toMatch(/jaw|finger|grip/i);
     const asked = moves.map((m) => m.targets![grip]);
     expect(asked.filter((x) => x !== undefined)).toEqual([s.values.open, s.values.closed, s.values.open]);

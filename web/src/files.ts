@@ -45,7 +45,7 @@ export function zip(files: Map<string, string | Uint8Array>): Uint8Array {
 interface Downloads { save(file: { filename: string; data: Blob }): Promise<unknown> }
 /** Saves a file, through claude.ai's own save dialog when the page is published there. */
 export async function save(filename: string, data: string | Uint8Array): Promise<void> {
-  const blob = new Blob([typeof data === "string" ? data : data.slice()], { type: filename.endsWith(".zip") ? "application/zip" : "application/xml" });
+  const blob = new Blob([typeof data === "string" ? data : data.slice()], { type: filename.endsWith(".zip") ? "application/zip" : filename.endsWith(".pdf") ? "application/pdf" : "application/xml" });
   const host = (window as { claude?: { use?(name: string): Promise<Downloads | null> } }).claude;
   if (host?.use) {
     const downloads = await host.use("downloads");

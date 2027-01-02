@@ -3,11 +3,12 @@
 import type { Block } from "./block";
 import { type Segment, sample, totalTime } from "./motion";
 import { type Positions, restOf } from "./robot";
+import type { Sight } from "./sight";
 import type { Context } from "./snippets";
 import { type Place, START, back, onwards } from "./wheels";
 
 /** What is played. It may change at any time; call `follow` when it has. */
-export interface Playable { ctx: Context; segments: Segment[]; loopFrom: number | null; block: Block | string | null }
+export interface Playable { ctx: Context; segments: Segment[]; loopFrom: number | null; block: Block | string | null; sight: Sight | null }
 
 export class Player {
   now = 0;

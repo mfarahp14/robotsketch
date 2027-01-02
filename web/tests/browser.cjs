@@ -107,9 +107,9 @@ async function posing(browser) {
   check("dragging only turns the view", (await angles()) === still);
   // Tapping a part picks it.
   const part = () => page.inputValue("#part"), first = await part(), cursor = () => page.evaluate(() => document.querySelector("#view canvas").style.cursor); let other = first, hand = "";
-  for (let dy = 240; dy >= -240 && other === first; dy -= 20) {
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + dy); await settle(); hand = await cursor();
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + dy); await settle(); other = await part();
+  for (const dx of [0, -40, 40, -80, 80]) for (let dy = 240; dy >= -240 && other === first; dy -= 20) { // how far the view has turned depends on how busy the computer is
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy); await settle(); hand = await cursor();
+    await page.mouse.click(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy); await settle(); other = await part();
   }
   check("tapping a part chooses it", other !== first, other); check("and the pointer says so beforehand", hand === "pointer", hand);
   await page.hover("#hand-1"); await settle(); check("a joint's range is written on the robot", (await page.locator("#marks text").count()) === 2);
@@ -303,6 +303,26 @@ function faint() {
   }
   return [...out];
 }
+/** The camera: putting one on, what it sees, and dragging the tag it looks for. */
+async function seeing(browser) {
+  const { page, tab, count, errors } = await opened(browser), settle = () => page.waitForTimeout(250);
+  const spot = () => page.$$eval(".tag input", (all) => all.map((e) => Number(e.value))), seen = () => page.$eval("#sees", (e) => (e.hidden ? "" : e.textContent));
+  await tab("program"); check("an arm without a camera can't look for the tag, and is told what to do", (await count("#add-find_tag")) === 0 && (await page.textContent("#panel")).includes("put one on it on the Robot tab"));
+  await tab("robot"); await page.focus("#camera"); await page.selectOption("#camera", "hand"); await settle(); check("putting one on shows what it sees", (await seen()) === "What its camera sees" && (await count("#camera-way")) === 1, await seen());
+  await tab("program"); await settle(); check("but only while choosing it", (await seen()) === "", await seen());
+  await page.click("#add-find_tag"); await settle(); check("then it can look", (await seen()) !== "" && (await count("#lost")) === 0, await seen());
+  await page.evaluate(() => { const t = document.querySelector("#time"); t.value = t.max; t.dispatchEvent(new Event("input")); }); await settle(); check("and ends up seeing the tag", (await seen()) === "It sees the tag", await seen());
+  await tab("robot"); await page.click("#preset-pan_tilt"); await tab("program"); await page.click("#add-find_tag"); await page.waitForTimeout(900);
+  const was = await spot(), view = await page.locator("#view").boundingBox(); let hit = null;
+  for (let y = view.y + 90; y < view.y + view.height - 120 && !hit; y += 14) for (let x = view.x + 460; x < view.x + view.width - 20 && !hit; x += 14) { await page.mouse.move(x, y); if (await count("canvas.movable")) hit = [x, y]; }
+  check("the tag can be taken hold of in the drawing", !!hit);
+  if (hit) { await page.mouse.move(hit[0] + 8, hit[1] + 12); await page.mouse.down(); await page.mouse.move(hit[0] - 60, hit[1] + 40, { steps: 5 }); await page.mouse.up(); await settle(); }
+  const now = await spot(); check("and dragged along the floor", now[0] !== was[0] && now[1] !== was[1] && now[2] === was[2], [was, now]);
+  await page.click("#undo"); await settle(); check("which can be undone", JSON.stringify(await spot()) === JSON.stringify(was), await spot());
+  await page.fill(".tag input >> nth=0", "5"); await page.keyboard.press("Enter"); await settle(); check("too far away, the step says it isn't found", (await count("#lost")) === 1);
+  const [sheet] = await Promise.all([page.waitForEvent("download"), page.click("[id$=-tag-print]")]); check("there's a tag to print", sheet.suggestedFilename() === "tag.pdf" && readFileSync(await sheet.path(), "utf8").startsWith("%PDF"), sheet.suggestedFilename());
+  check("no errors while seeing", !errors.length, errors);
+}
 /** For people who asked their computer for less movement: nothing slides or fades, and everything is there at once. And for everyone: every word can be read on every paper. */
 async function plainly(browser) {
   const { page, tab, errors } = await opened(browser, { reducedMotion: "reduce" });
@@ -320,7 +340,7 @@ async function plainly(browser) {
 
 async function main() {
   const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
-  await Promise.all([posing(browser), programming(browser).then(() => plainly(browser)), learning(browser), importing(browser).then(() => onPhone(browser))]);
+  await Promise.all([posing(browser), programming(browser).then(() => plainly(browser)), learning(browser), seeing(browser), importing(browser).then(() => onPhone(browser))]);
   await browser.close();
 }
 main().catch((e) => { console.error(e); failed++; }).finally(() => { rmSync(dir, { recursive: true }); process.exit(failed ? 1 : 0); });

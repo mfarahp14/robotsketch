@@ -7,6 +7,7 @@ import { callOf } from "../ros/export";
 import { SNIPPETS, type Snippet } from "../snippets";
 import { answersForm } from "./answers";
 import type { App } from "./app";
+import { tagForm } from "./tag";
 
 /** Opens a lesson here, and leaves opening one in a new window to the browser. */
 const opens = (app: App, { id }: Snippet) => ({ href: addressOf(id), onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); app.read(id); } });
@@ -29,13 +30,15 @@ export function lessonPage(app: App) {
     h("ol", {}, ...snippet.lesson.how.map((x) => h("li", {}, ...worded(x)))));
 
   function trying(example: Example) {
-    const { snippet, step, steps, ctx, why, session, low, problems, extra } = example, wrong = problems.flat();
+    const { snippet, step, steps, ctx, why, session, low, lost, sight, problems, extra } = example, wrong = problems.flat();
     /** Does this unless an answer is wrong. The button stays where it is then, so that the keyboard doesn't lose its place. */
     const unlessWrong = (act: () => void) => () => { const [first] = example.problems.flat(); if (first) notify(first); else act(); }, off = { "aria-disabled": wrong.length > 0 };
     return h("section", { id: "watch" }, h("h3", {}, "Try it"),
       why && h("p", { className: "soft", id: "borrowed" }, h("b", {}, "Your robot can't show this one."), ` ${why} Here's the ${session.title.toLowerCase()} instead. Yours comes back when you leave this page.`),
       h("div", { className: "stack" },
         answersForm("try", step, ctx, low.size > 0, (key, v) => { example.answer(key, v); app.replan(); }),
+        lost && h("p", { className: "bad", id: "lost" }, lost.says),
+        sight && tagForm("try-tag", sight.tag, (tag) => app.moveTag(tag)),
         h("div", { className: "row" }, button("watch-it", "Watch it", unlessWrong(() => { app.play(); $("source").scrollIntoView({ block: "nearest", behavior: still() ? "auto" : "smooth" }); }), { className: "main", ...off }, "play"),
           !why && button("lesson-add", "Add to my program", unlessWrong(() => { app.close(); app.add(snippet.id, step.values, extra); notify("Added to your program."); }), off, "plus"))),
       h("p", { className: "gap" }, steps.length > 1 ? "In your program, it's the bright line here. The others are only there to set the scene." : "In your program, it's one line:"),

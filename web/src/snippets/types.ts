@@ -1,5 +1,6 @@
 import type { Drawn } from "../icons";
-import type { Move } from "../motion";
+import type { Move, Moment } from "../motion";
+import type { Sight } from "../sight";
 import type { Wheels } from "../wheels";
 import { type DrivenJoint, placesOf, restOf, toShown, unitOf } from "../robot";
 
@@ -10,6 +11,8 @@ export interface Context {
   poses: Poses;
   /** The wheels it drives on, or why it has none. */
   wheels: Wheels | string;
+  /** Its camera and the tag it may look for, or why it can't look for anything. */
+  sight: Sight | string;
 }
 export type Values = Record<string, string | number | string[]>;
 
@@ -31,12 +34,14 @@ export interface Snippet {
   defaults(ctx: Context): Values;
   /** May depend on the other answers, e.g. an angle's range follows the chosen joint. */
   fields(ctx: Context, values: Values): Field[];
-  /** What the browser plays. */
-  plan(values: Values, ctx: Context): Move[];
+  /** What the browser plays, beginning with the robot as it is `now`. */
+  plan(values: Values, ctx: Context, now: Moment): Move[];
   /** The Python function that does the same on the robot, and how to call it. */
   python: { name: string; source: string; args(values: Values): Record<string, string | number | string[]> };
   /** If it picks something up: which answer names the gripper, how many moves it makes, and which of them close on the thing and let go, counted from 0. */
   holds?: { joint: string; moves: number; closes: number; opens: number };
+  /** Whether it looks for the tag. */
+  seeks?: boolean;
   lesson: Lesson;
 }
 

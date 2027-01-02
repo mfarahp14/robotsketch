@@ -77,7 +77,7 @@ describe("an example", () => {
   it("knows which line of Python makes each move", () => {
     const runs = SNIPPETS.flatMap((s) => {
       const e = new Example(s, open("arm")), { name, source, args } = s.python;
-      const run = () => ({ name, source, args: args(e.step.values), poses: e.ctx.poses, lines: e.moves.filter((m) => e.steps[m.step] === e.step).map((m) => m.line) });
+      const run = () => ({ name, source, args: args(e.step.values), poses: e.ctx.poses, stops: e.moves.length - 1, lines: e.moves.filter((m) => e.steps[m.step] === e.step).map((m) => m.line) });
       return [run(), ...e.tasks.map((t) => { e.fill(t.values); return run(); })];
     });
     const code = `
@@ -89,7 +89,8 @@ class Robot:
         at = sys._getframe(1)
         while at.f_code.co_name != self.run["name"]: at = at.f_back
         self.lines.append(at.f_lineno - 1)
-    move_to = drive = turn = wait = note
+    def sees_tag(self): return len(self.lines) == self.run["stops"]
+    move_to = drive = turn = wait = face_tag = note
 out = []
 for run in json.load(sys.stdin):
     scope, robot = {}, Robot(run)

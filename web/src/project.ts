@@ -3,13 +3,16 @@ import { type Segment, sample } from "./motion";
 import { type DrivenJoint, type Robot, atRest, drivenJoints, forwardKinematics, fromShown, restOf, tidyShown } from "./robot";
 import { type Context, type Poses, type Step, partWay, snippetById } from "./snippets";
 import type { Measures } from "./solids";
-import { limbsOf, standing, underFloor } from "./stance";
+import { limbsOf, standOf, standing, underFloor } from "./stance";
 import { reach as bring } from "./reach";
+import { type CameraSpot, type TagSpot, sightOf } from "./sight";
 import { findWheels } from "./wheels";
 
-/** What snippets need to know about a robot. */
-export const contextOf = (robot: Robot, poses: Poses, measures: Measures, fixed: boolean): Context =>
-  ({ joints: drivenJoints(robot), poses, wheels: findWheels(robot, measures, fixed) });
+/** What snippets need to know about a robot. `looks` is where someone put its camera and the tag, if they did. */
+export function contextOf(robot: Robot, poses: Poses, measures: Measures, fixed: boolean, looks: { camera?: CameraSpot; tag?: TagSpot } = {}): Context {
+  const wheels = findWheels(robot, measures, fixed), stand = standOf({ robot, measures, doc: { fixed }, wheels: typeof wheels === "string" ? null : wheels });
+  return { joints: drivenJoints(robot), poses, wheels, sight: sightOf(robot, measures, stand, looks.camera ?? null, looks.tag ?? null) };
+}
 
 /** Stands on legs that nothing holds up, so moving one joint far tips it over, or strains against the floor. */
 const onLegs = (robot: Robot, fixed: boolean) => !fixed && robot.joints.length >= 4;

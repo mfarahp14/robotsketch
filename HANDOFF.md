@@ -27,7 +27,19 @@ The rover turned 103 degrees when asked for 90, and ended a square 11 cm and 20 
 
 ## Something to pick up in Gazebo: done
 
-Asked as a question; the user answered "continue", so it was built. `block.ts` puts a block where the gripper closes, and `move_to` needed no change because the block fits within the joints' tolerance. In Gazebo the sliding gripper and the Panda (`panda_carry`, 41 cm) put it down within 0.2 cm, and a made-up gripper with turning fingers carried it too. That one squeezed the block out while its motor was ten times too strong *and* its fingers were 4 degrees from parallel; fixing either was enough. Fingers that hook round things (SO-ARM) get no block yet. Next idea: a camera to find the block with, as the first computer vision module.
+Asked as a question; the user answered "continue", so it was built. `block.ts` puts a block where the gripper closes, and `move_to` needed no change because the block fits within the joints' tolerance. In Gazebo the sliding gripper and the Panda (`panda_carry`, 41 cm) put it down within 0.2 cm, and a made-up gripper with turning fingers carried it too. That one squeezed the block out while its motor was ten times too strong *and* its fingers were 4 degrees from parallel; fixing either was enough. Fingers that hook round things (SO-ARM) get no block yet.
+
+## A camera that finds a printed tag: done
+
+The user gave creative freedom ("there is always work to do"). "Find the tag" is the first snippet that reacts to what the robot sees. In Gazebo a real detector reads real pictures, and the camera ended facing the tag within 1 pixel for `pan_tilt`, `rover`, `arm_camera` and `fetch_camera`. With pretend motors `rover` and `arm_camera` ran too. Trying it for real found what the tests couldn't:
+
+- The tool that adds models to Gazebo ignores a model's own pose, so the tag stood inside the robot. The pose belongs on the link.
+- Fetch's file has a sign wrong, so its colour camera looks into its own head. `ownCamera` turns such a camera round (only Fetch, of 91).
+- A camera placed inside a shell sees only the shell, so `mounted` moves it in front.
+
+Not handled: parts of the robot or the block hiding the tag (in the browser it then still "sees" it), and a real camera's driver. Next idea: go to what it found, or pick the block up where a tag says it is.
+
+Gazebo with a camera needs `ros-jazzy-apriltag-ros` and, in a container without a screen, software EGL (`libegl-mesa0`, `LIBGL_ALWAYS_SOFTWARE=1`).
 
 ## What was and wasn't checked
 
