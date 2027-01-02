@@ -97,7 +97,7 @@ function check(robot: Robot, seed = 0) {
     expect(log.length).toBe(segs.length);
     segs.forEach((seg, i) => {
       expect(log[i].duration).toBeCloseTo(seg.duration, 4);
-      for (const j of joints) expect(log[i].to[j.name]).toBeCloseTo(toShown(j, seg.to[j.name]), 3);
+      for (const j of joints) expect(log[i].to[j.name]).toBeCloseTo(toShown(j, seg.to[j.name]), segs.slice(0, i + 1).some((x) => x.move.by) ? 3 : 6); // facing the tag is searched for, so it's only nearly the same;
       expect(log[i].distance).toBeCloseTo(seg.distance, 6);
       expect(log[i].turn).toBeCloseTo(seg.turn, 6);
     });

@@ -51,6 +51,7 @@ export function wrongAnswers(step: Step, ctx: Context): Problem[] {
   for (const f of s.fields(ctx, step.values)) {
     const v = step.values[f.key], add = (says: string) => out.push({ says, key: f.key });
     if (f.kind === "joint" && !ctx.joints.some((j) => j.name === v)) add(`This robot has no joint called "${v}".`);
+    else if (f.kind === "joint" && f.only && !f.only.includes(v as string)) add(`${v} doesn't turn the camera. Choose another joint.`);
     if (f.kind === "joint" && f.not && v === step.values[f.not]) add(`${f.label}: choose a different joint from the other one.`);
     if (f.kind === "pose" && !ctx.poses[v as string]) add(v ? `There's no saved pose called "${v}".` : "Choose a pose.");
     if (f.kind === "poses") {

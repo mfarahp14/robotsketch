@@ -267,16 +267,19 @@ export function fullPositions(robot: Robot, q: Positions): Positions {
   for (const j of robot.joints) if (j.mimic) out[j.name] = j.mimic.multiplier * out[j.mimic.joint] + j.mimic.offset;
   return out;
 }
+/** What a joint does to its part at this position. */
+export function motionOf(j: Joint, at: number): Matrix4 {
+  const axis = new Vector3(...j.axis);
+  if (j.type === "revolute" || j.type === "continuous") return new Matrix4().makeRotationAxis(axis, at);
+  return j.type === "prismatic" ? new Matrix4().makeTranslation(axis.multiplyScalar(at)) : new Matrix4();
+}
 /** World transform of every link, keyed by link name. */
 export function forwardKinematics(robot: Robot, q: Positions): Map<string, Matrix4> {
   const all = fullPositions(robot, q);
   const out = new Map([[robot.root, new Matrix4()]]);
   for (const j of robot.joints) {
     const m = out.get(j.parent)!.clone().multiply(poseMatrix(j.pose));
-    const axis = new Vector3(...j.axis);
-    if (j.type === "revolute" || j.type === "continuous") m.multiply(new Matrix4().makeRotationAxis(axis, all[j.name]));
-    else if (j.type === "prismatic") m.multiply(new Matrix4().makeTranslation(axis.multiplyScalar(all[j.name])));
-    out.set(j.child, m);
+    out.set(j.child, m.multiply(motionOf(j, all[j.name])));
   }
   return out;
 }

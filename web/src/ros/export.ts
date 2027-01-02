@@ -10,7 +10,7 @@ import { PAPERS, rgb } from "../paper";
 import { PICTURE, type Sight, TAG_SIZE, tagMatrix } from "../sight";
 import { type Measures, estimate } from "../solids";
 import { edit, n } from "../urdf-edit";
-import { type DrivenJoint, type Robot, drivenJoints, restOf, toShown } from "../robot";
+import { type DrivenJoint, type Robot, drivenJoints, restOf, toShown, poseMatrix } from "../robot";
 import { type Poses, SNIPPETS, type Step, snippetById } from "../snippets";
 import readmeTemplate from "./README.template.md?raw";
 import cameraPy from "./camera.py?raw";
@@ -111,9 +111,12 @@ export function urdfForRos({ robot, assets, measures, fixed, sight }: Omit<Proje
       if (limit && !limit.getAttribute("effort")) limit.setAttribute("effort", "10"); // required by ROS's URDF reader
     }
     if (sight) {
-      const m = sight.mount, { x: roll, y: pitch, z: yaw } = new Euler().setFromRotationMatrix(m, "ZYX"), at = new Vector3().setFromMatrixPosition(m);
+      // A robot that was exported before has this camera already. The new one takes its place.
+      const old = robot.joints.find((j) => j.child === CAMERA), onOld = old && sight.spot.link === CAMERA, holder = onOld ? old.parent : sight.spot.link;
+      if (old) for (const el of [...x.top.children]) if (el.getAttribute("reference") === CAMERA || (el.tagName === "link" && el.getAttribute("name") === CAMERA) || el === x.joint(old.name)) el.remove();
+      const m = onOld ? poseMatrix(old.pose).multiply(sight.mount) : sight.mount, { x: roll, y: pitch, z: yaw } = new Euler().setFromRotationMatrix(m, "ZYX"), at = new Vector3().setFromMatrixPosition(m);
       const view = x.make("camera", {}, x.make("horizontal_fov", {}, n((PICTURE.across * Math.PI) / 180)), x.make("image", {}, x.make("width", {}, String(PICTURE.width)), x.make("height", {}, String(PICTURE.height))), x.make("clip", {}, x.make("near", {}, "0.02"), x.make("far", {}, "30")));
-      x.top.append(x.make("link", { name: CAMERA }), "\n", x.make("joint", { name: `${CAMERA}_mount`, type: "fixed" }, x.make("parent", { link: sight.spot.link }), x.make("child", { link: CAMERA }), x.make("origin", { xyz: [at.x, at.y, at.z].map((v) => n(v)).join(" "), rpy: [roll, pitch, yaw].map((v) => n(v, 10)).join(" ") })), "\n",
+      x.top.append(x.make("link", { name: CAMERA }), "\n", x.make("joint", { name: `${CAMERA}_mount`, type: "fixed" }, x.make("parent", { link: holder }), x.make("child", { link: CAMERA }), x.make("origin", { xyz: [at.x, at.y, at.z].map((v) => n(v)).join(" "), rpy: [roll, pitch, yaw].map((v) => n(v, 10)).join(" ") })), "\n",
         x.make("gazebo", { reference: CAMERA }, x.make("sensor", { name: CAMERA, type: "camera" }, x.make("topic", {}, "camera/image_raw"), x.make("update_rate", {}, "10"), x.make("always_on", {}, "1"), view)), "\n");
     }
     // Simulators hold a link called "world" still. A base that reaches below its own origin is raised onto the ground.
@@ -242,7 +245,7 @@ function cameraYaml({ tag }: Sight, height: number, centre: [number, number]): s
 tag_size: ${TAG_SIZE}
 
 # Pretend motors have no camera, so the program works out whether it would see a tag that stands here (metres, from where the
-# robot starts). In Gazebo and on a real robot this isn't used.
+# robot starts). In Gazebo this isn't used.
 pretend:
   tag: [${[at.x, at.y, at.z - height].map((v) => n(v)).join(", ")}]
   tag_faces: ${n(tag.left + 180)}
@@ -252,11 +255,10 @@ pretend:
   height: ${PICTURE.height}
 `;
 }
-const detectorYaml = `# For ROS's AprilTag detector (apriltag_ros).
+const detectorYaml = `# For ROS's AprilTag detector (apriltag_ros). The size of the tag is in camera.yaml.
 /**:
   ros__parameters:
     family: "36h11"
-    size: ${TAG_SIZE}  # the same as tag_size in camera.yaml
     max_hamming: 0  # no guessing at squares it can't read
     tag:
       ids: [0]
@@ -265,9 +267,11 @@ const detectorYaml = `# For ROS's AprilTag detector (apriltag_ros).
       decimate: 1.0  # 2.0 is faster, but misses tags beyond about 1.5 metres
 `;
 
+/** A colour as Gazebo writes them. */
+const paintOf = (colour: string) => [...new Color(colour).convertLinearToSRGB().toArray().map((v) => v.toFixed(2)), 1].join(" ");
 /** A box for Gazebo. With `loose` it can be picked up; otherwise it stands where it is. */
 function boxSdf(name: string, { size, at, yaw }: Upright, colour: string, loose: boolean): string {
-  const box = `<geometry><box><size>${size.map((v) => n(v)).join(" ")}</size></box></geometry>`, paint = [...new Color(colour).convertLinearToSRGB().toArray().map((v) => v.toFixed(2)), 1].join(" ");
+  const box = `<geometry><box><size>${size.map((v) => n(v)).join(" ")}</size></box></geometry>`, paint = paintOf(colour);
   const { mass, ixx, iyy, izz } = estimate([{ pose: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, geometry: { kind: "box", size }, color: null }], new Map())!;
   return `<?xml version="1.0"?>
 <sdf version="1.9">
@@ -311,7 +315,7 @@ The program looks for a printed tag. \`tag.pdf\` is that tag: print it at 100%, 
       source /opt/ros/jazzy/setup.bash
       ros2 run rqt_image_view rqt_image_view /camera/image_raw
 
-- **A real camera** has to publish \`/camera/image_raw\` and \`/camera/camera_info\`. Calibrate it first, or the distances will be off.
+- **A real camera** isn't set up by this project yet, just as real motors aren't. When you add yours to \`motors.py\`, give them \`camera = "pictures"\` and start the \`detector\` with them, as Gazebo's do. The camera's driver has to publish \`/camera/image_raw\` and \`/camera/camera_info\`, and has to be calibrated, or the distances will be off.
 
 In your own program, \`robot.sees_tag()\` says whether the tag is in the picture, and \`robot.face_tag(seconds=1)\` then turns to face it.
 `;
@@ -381,7 +385,7 @@ export function rosWorkspace(p: Project): Map<string, string | Uint8Array> {
     ...(joints.length ? [[`robot.move_to({${lit(joints[0].name)}: ${restOf(joints[0]) ? float(round(toShown(joints[0], restOf(joints[0])))) : 0}}, seconds=2)`, "degrees and metres"], ["robot.where()", "where every joint is now"]] : []),
     ...(wheels ? [["robot.drive(0.5, seconds=2)", "metres, minus for backwards"], ["robot.turn(90, seconds=2)", "degrees to the left, minus for right"]] : []),
   ];
-  const things = [...(p.sight ? [["tag", tagSdf(p.sight.tag, pkg, "0.96 0.96 0.98 1")]] : []), ...(p.block ? [["block", boxSdf("block", p.block, BLOCK_COLOUR, true)], ...p.block.tables.map((t, i) => [`table_${i + 1}`, boxSdf(`table_${i + 1}`, t, TABLE_COLOUR, false)])] : [])];
+  const things = [...(p.sight ? [["tag", tagSdf(p.sight.tag, pkg, paintOf(TABLE_COLOUR))]] : []), ...(p.block ? [["block", boxSdf("block", p.block, BLOCK_COLOUR, true)], ...p.block.tables.map((t, i) => [`table_${i + 1}`, boxSdf(`table_${i + 1}`, t, TABLE_COLOUR, false)])] : [])];
   const fill = (s: string) => s.replaceAll("__PACKAGE__", pkg).replaceAll("__ROOT__", () => lit(root)).replaceAll("__STILL__", () => (wheels ? "odom" : lit(root)))
     .replaceAll("__CELLS__", wheels ? "200" : "20").replaceAll("__FLOOR__", p.fixed ? "0" : n(-standing(p.robot, p.measures, false)))
     .replaceAll("__PICKING__", p.block ? " There's a yellow block to pick up, on a table." : "")

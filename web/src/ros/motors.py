@@ -108,9 +108,12 @@ class Gazebo:
 
 
 def detector(config):
-    """ROS's AprilTag detector: finds the tag in the camera's pictures and works out where it is. A real camera needs it too."""
+    """ROS's AprilTag detector: finds the tag in the camera's pictures and works out where it is. Real motors with a real camera need it too."""
+    import yaml
     from launch_ros.actions import Node
-    return Node(package="apriltag_ros", executable="apriltag_node", name="tag_detector", parameters=[os.path.join(config, "detector.yaml")],
+    with open(os.path.join(config, "camera.yaml"), encoding="utf-8") as f:
+        size = float(yaml.safe_load(f)["tag_size"])
+    return Node(package="apriltag_ros", executable="apriltag_node", name="tag_detector", parameters=[os.path.join(config, "detector.yaml"), {"size": size}],
                 remappings=[("image_rect", "/camera/image_raw"), ("camera_info", "/camera/camera_info")])
 
 

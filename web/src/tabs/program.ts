@@ -45,7 +45,7 @@ export function programTab(app: App) {
       h("div", { className: "stack" },
         unfit.length > 0 && h("details", {}, h("summary", {}, `${count(unfit.length, "snippet")} this robot can't use`),
           h("ul", {}, ...unfit.map((s) => h("li", {}, lessonLink(app, `how-${s.id}`, s, s.title), `: ${s.unfit(session.ctx)}`)))),
-        h("label", { className: "check" }, h("input", { id: "repeat", type: "checkbox", checked: session.doc.repeat, onchange: (e: Event) => change((d) => { d.repeat = (e.target as HTMLInputElement).checked; }) }), "Repeat until stopped"),
+        h("label", { className: "check" }, h("input", { id: "repeat", type: "checkbox", checked: session.doc.repeat, onchange: (e: Event) => change((d) => { d.repeat = (e.target as HTMLInputElement).checked; }) }), "Repeat until stopped"), session.onceOnly && h("p", { className: "soft", id: "once-only" }, session.onceOnly),
         h("label", { className: "slider" }, h("span", {}, "Top speed, as a share of each joint's limit"), out, speed),
         h("p", { className: "soft" }, "Moves that would go faster than this take longer instead."),
         session.wheels?.skids && h("p", { className: "soft" }, "This robot skids to turn, so a real one turns less far than it does here.")));

@@ -55,6 +55,8 @@ export interface Outcome {
   block: Block | string | null;
   /** What it looks for the tag with. Null if the program doesn't look for it. */
   sight: Sight | null;
+  /** Why it's played only once although the program repeats. Null if it isn't so. */
+  onceOnly: string | null;
   /** The step that gives up, which ends the program, and why. */
   lost: { step: number; says: string } | null;
 }
@@ -98,10 +100,11 @@ function outcomeOf(robot: Robot, measures: Measures, given: Context, { steps, re
   const moves = found.some((p) => p.length) ? [] : steps.map((s) => planOf(s, ctx));
   const once = timeline(robot, moves, speed, wheels), end = once.at(-1), lost = end?.move.ends ? { step: end.step, says: end.move.ends } : null, twice = repeat && !lost ? timeline(robot, [...moves, ...moves], speed, wheels) : once;
   // A robot that drove away sees the tag from somewhere else each time round, so that can't be shown as the same round over and over. It plays once.
-  const astray = seeking >= 0 && !!end && (({ x, y, facing }) => Math.hypot(x, y) > 0.001 || Math.abs(Math.sin(facing / 2)) > 0.001)(drive(end.place, end.distance, end.turn)), again = repeat && !lost && !astray && !twice.at(-1)?.move.ends;
+  const astray = seeking >= 0 && !!end && (({ x, y, facing }) => Math.hypot(x, y) > 0.001 || Math.abs(Math.sin(facing / 2)) > 0.001)(drive(end.place, end.distance, end.turn)), loses = twice.at(-1)?.move.ends, again = repeat && !lost && !astray && !loses;
+  const onceOnly = !repeat || lost || again ? null : loses ? "Played once here. The next time round it no longer sees the tag, so the robot would stop there." : "Played once here. The robot repeats it, but starts each round from where it has got to, and may lose sight of the tag.";
   // The first pass starts from rest and later ones from wherever the last ended, so they can differ.
   const segments = again ? twice.map((s) => ({ ...s, step: s.step % moves.length })) : once;
-  return { segments, loopFrom: again && once.length ? totalTime(once) : null, problems: found, low: stepsUnderFloor(robot, measures, fixed, once), block: blockFor(robot, measures, standOf({ robot, measures, doc: { fixed }, wheels }), steps, segments), sight: typeof ctx.sight !== "string" && seeking >= 0 ? ctx.sight : null, lost };
+  return { segments, loopFrom: again && once.length ? totalTime(once) : null, problems: found, low: stepsUnderFloor(robot, measures, fixed, once), block: blockFor(robot, measures, standOf({ robot, measures, doc: { fixed }, wheels }), steps, segments), sight: typeof ctx.sight !== "string" && seeking >= 0 ? ctx.sight : null, lost, onceOnly };
 }
 
 export class Session implements Outcome {
@@ -115,6 +118,7 @@ export class Session implements Outcome {
   block: Block | string | null = null;
   sight: Sight | null = null;
   lost: Outcome["lost"] = null;
+  onceOnly: string | null = null;
   findings: Finding[] = [];
   /** 3D files the robot names that aren't here or can't be read. */
   missing: string[] = [];

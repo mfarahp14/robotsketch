@@ -3,7 +3,7 @@
 import { type Box3, Matrix4, Vector3 } from "three";
 import type { Moment } from "./motion";
 import { movers } from "./reach";
-import { type DrivenJoint, type Joint, type Positions, type Robot, type Vec3, atRest, forwardKinematics, poseMatrix, restOf, toShown } from "./robot";
+import { type DrivenJoint, type Joint, type Positions, type Robot, type Vec3, atRest, forwardKinematics, motionOf, poseMatrix, restOf, toShown } from "./robot";
 import { type Measures } from "./solids";
 import { boxesOf } from "./stance";
 import type { Stand } from "./trace";
@@ -70,8 +70,8 @@ function mounted(robot: Robot, boxes: Map<string, Box3 | null>, { link, way }: C
   }
   // Many robots give their camera a place inside the head. It would see nothing but the shell, so it goes in front of whatever is around it.
   const held = new Map(robot.joints.filter((j) => j.type === "fixed").map((j) => [j.child, j.parent])), root = (l: string): string => (held.has(l) ? root(held.get(l)!) : l), here = rest.get(link)!;
-  for (const [name, around] of boxes) {
-    if (name === link || !around || around.isEmpty() || root(name) !== root(link)) continue;
+  const near = [...boxes].filter(([name, around]) => name !== link && around && !around.isEmpty() && root(name) === root(link)) as [string, Box3][];
+  for (let round = 0; round < near.length; round++) for (const [name, around] of near) { // in front of one may still be inside another
     const there = rest.get(name)!.clone().invert().multiply(here), from = at.clone().applyMatrix4(there), out = ahead.clone().transformDirection(there);
     if (!around.containsPoint(from)) continue;
     at.addScaledVector(ahead, 0.005 + Math.min(...(["x", "y", "z"] as const).filter((k) => Math.abs(out[k]) > 1e-9).map((k) => (around[out[k] > 0 ? "max" : "min"][k] - from[k]) / out[k])));
@@ -89,6 +89,16 @@ export const tagMatrix = ({ away, left, up }: TagSpot): Matrix4 => {
   const a = (left * Math.PI) / 180;
   return new Matrix4().makeRotationZ(a + Math.PI).setPosition(away * Math.cos(a), away * Math.sin(a), up);
 };
+
+/** Where a point is in the picture, in pixels from its top left corner. The point is as the camera has it: x ahead, y to the left and z up. */
+export const inPicture = (p: Vector3): [number, number] => [PICTURE.width / 2 - (p.y / p.x) * focal, PICTURE.height / 2 - (p.z / p.x) * focal];
+
+/** What to draw between a camera and the tag it has found: the far ends of the lines, and the black square in the picture. Without a tag the lines end a short way out, at the corners of the picture. */
+export function glance(eye: Matrix4, tag: Matrix4, found: boolean): { ends: Vector3[]; square: [number, number][] } {
+  const far = Math.min(0.4, new Vector3().setFromMatrixPosition(eye).distanceTo(new Vector3().setFromMatrixPosition(tag)) * 0.35), back = eye.clone().invert();
+  if (!found) return { ends: [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([y, z]) => new Vector3(1, y * half, z * TALL).multiplyScalar(far).applyMatrix4(eye)), square: [] };
+  return { ends: corners(SHEET).map((c) => c.applyMatrix4(tag)), square: corners(TAG_SIZE).map((c) => inPicture(c.applyMatrix4(tag).applyMatrix4(back))) };
+}
 
 /** A robot's camera and the tag it may look for. */
 export class Sight {
@@ -114,20 +124,15 @@ export class Sight {
 
   /** The same for a program that begins to look when the robot is like this. */
   from(now: Moment): Sight { return this.given ? this : new Sight(this.robot, this.measures, this.spot, this.stand, null, now); }
-  /** Where the camera is from the robot's own origin. */
-  private mounted(q: Positions): Matrix4 {
-    const m = new Matrix4(), at = (j: Joint) => q[j.name] ?? 0;
-    for (const { joint: j, fixed } of this.chain) {
-      const v = j.mimic ? j.mimic.multiplier * (q[j.mimic.joint] ?? 0) + j.mimic.offset : at(j), axis = new Vector3(...j.axis);
-      m.multiply(fixed);
-      if (j.type === "prismatic") m.multiply(new Matrix4().makeTranslation(axis.multiplyScalar(v)));
-      else if (turns(j) || j.type === "continuous") m.multiply(new Matrix4().makeRotationAxis(axis, v));
-    }
+  /** Where the camera is from the robot's own origin. Only goes through the joints that hold it, because finding the tag asks for this hundreds of times. */
+  private held(q: Positions): Matrix4 {
+    const m = new Matrix4();
+    for (const { joint: j, fixed } of this.chain) m.multiply(fixed).multiply(motionOf(j, j.mimic ? j.mimic.multiplier * (q[j.mimic.joint] ?? 0) + j.mimic.offset : q[j.name] ?? 0));
     return m.multiply(this.mount);
   }
   private base(place: Place): Matrix4 { return baseMatrix(place, this.stand.centre).multiply(new Matrix4().makeTranslation(0, 0, this.stand.height)); }
   /** Where the camera is in the world. */
-  eye(q: Positions, place: Place = START): Matrix4 { return this.base(place).multiply(this.mounted(q)); }
+  eye(q: Positions, place: Place = START): Matrix4 { return this.base(place).multiply(this.held(q)); }
 
   /** Whether a detector would find the tag in the picture taken from here. Things in between aren't looked for. */
   sees(q: Positions, place: Place = START, tag = this.tag): boolean {
@@ -141,7 +146,7 @@ export class Sight {
   facing(q: Positions, place: Place = START): Positions {
     const goal = new Vector3().setFromMatrixPosition(this.base(place).invert().multiply(tagMatrix(this.tag))), names = this.turners;
     /** How far to the left of the middle of the picture it is, and how far up, as angles. */
-    const off = (at: Positions): [number, number] => { const p = goal.clone().applyMatrix4(this.mounted(at).invert()); return [Math.atan2(p.y, p.x), Math.atan2(p.z, Math.hypot(p.x, p.y))]; };
+    const off = (at: Positions): [number, number] => { const p = goal.clone().applyMatrix4(this.held(at).invert()); return [Math.atan2(p.y, p.x), Math.atan2(p.z, Math.hypot(p.x, p.y))]; };
     const now = { ...q };
     for (let round = 0; round < 80; round++) {
       const [a, b] = off(now);
@@ -187,7 +192,7 @@ export const corners = (wide: number) => [[1, 1], [-1, 1], [-1, -1], [1, -1]].ma
 /** What a robot sees with, or why it can't look for anything. `spot` is someone's own choice, and null the camera it comes with. */
 export function sightOf(robot: Robot, measures: Measures, stand: Stand, spot: CameraSpot | null, tag: TagSpot | null): Sight | string {
   const on = spot && robot.links.some((l) => l.name === spot.link) ? spot : ownCamera(robot);
-  if (!on) return "It has no camera. You can put one on it on the Robot tab.";
+  if (!on) return cameraParts(robot).length ? "It has no camera. You can put one on it on the Robot tab." : "No joint turns any of its parts, so it can't look around.";
   const sight = new Sight(robot, measures, on, stand, tag);
   return sight.turners.length ? sight : "No joint turns its camera.";
 }

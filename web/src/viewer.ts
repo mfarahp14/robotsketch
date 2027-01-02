@@ -157,20 +157,28 @@ export class Viewer {
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.camera);
     };
     /** The sheet is thin, so a finger that only just misses it has it too. */
-    const on = (e: PointerEvent) => { aim(e); const box = new THREE.Box3().setFromObject(sign).expandByScalar(0.03); return sign.visible && this.tagged && ray.ray.intersectsBox(box) ? box : null; };
-    let held: { plane: THREE.Plane; off: THREE.Vector3; up: number; spot: TagSpot | null } | null = null;
+    const on = (e: PointerEvent) => {
+      if (!sign.visible || !this.tagged) return false;
+      aim(e);
+      const at = ray.ray.intersectBox(new THREE.Box3().setFromObject(sign).expandByScalar(0.03), new THREE.Vector3());
+      if (!at) return false;
+      const robot = ray.intersectObject(this.body, true)[0]; // what's in front goes first
+      return !robot || robot.distance > at.distanceTo(ray.ray.origin);
+    };
+    let held: { pointer: number; plane: THREE.Plane; off: THREE.Vector3; up: number; spot: TagSpot | null } | null = null;
     const point = (plane: THREE.Plane) => ray.ray.intersectPlane(plane, new THREE.Vector3());
     this.host.addEventListener("pointerdown", (e) => {
       if (e.target !== canvas || e.button || !e.isPrimary || !on(e)) return;
       const at = new THREE.Vector3().setFromMatrixPosition(sign.matrixWorld), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -at.z), from = point(plane);
       if (!from) return;
-      held = { plane, off: at.clone().sub(from), up: at.z, spot: null };
+      held = { pointer: e.pointerId, plane, off: at.clone().sub(from), up: at.z, spot: null };
       this.controls.enabled = false;
       canvas.setPointerCapture(e.pointerId);
       e.stopPropagation();
     }, true);
     canvas.addEventListener("pointermove", (e) => {
       if (!held) { if (e.pointerType === "mouse" && !e.buttons) canvas.classList.toggle("movable", !!on(e)); return; }
+      if (e.pointerId !== held.pointer) return;
       aim(e);
       const p = point(held.plane)?.add(held.off);
       if (!p) return;
@@ -178,14 +186,21 @@ export class Viewer {
       this.lookout.hold(held.spot);
       this.draw();
     });
-    const drop = () => {
+    const drop = (e: PointerEvent) => {
+      if (e.pointerId !== held?.pointer) return;
       const spot = held?.spot;
       if (held) this.controls.enabled = true;
       held = null;
       if (spot) this.tagged!(spot);
     };
     canvas.addEventListener("pointerup", drop);
-    canvas.addEventListener("pointercancel", () => { if (held) held.spot = null; this.lookout.hold(null); drop(); this.draw(); });
+    canvas.addEventListener("pointercancel", (e) => {
+      if (e.pointerId !== held?.pointer) return;
+      held.spot = null;
+      this.lookout.hold(null);
+      drop(e);
+      this.draw();
+    });
   }
   /** Called when a mouse comes over another part, or over none. Says whether that part can be tapped. */
   hovered: ((link: string | null) => boolean) | null = null;
@@ -274,7 +289,7 @@ export class Viewer {
     this.trail.updateMatrixWorld(true);
   }
 
-  /** The space the robot takes up, with what it picks up. */
+  /** The space the robot takes up, with what it picks up and looks for. */
   private box(): THREE.Box3 {
     const box = new THREE.Box3().setFromObject(this.drawn);
     return box.isEmpty() ? box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1)) : box;

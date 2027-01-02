@@ -18,7 +18,7 @@ export type Values = Record<string, string | number | string[]>;
 
 /** One blank in a snippet. The form, the checks and the error messages all come from this. */
 export type Field = { key: string; label: string } & (
-  | { kind: "joint"; not?: string } // `not`: the answer that has to be another joint
+  | { kind: "joint"; not?: string; only?: string[] } // `not`: the answer that has to be another joint. `only`: the joints that will do
   | { kind: "number"; min: number; max: number; step: number; unit: string; whole?: boolean }
   | { kind: "pose" }
   | { kind: "poses" } // an ordered list

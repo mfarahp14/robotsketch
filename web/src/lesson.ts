@@ -17,13 +17,13 @@ export const lessonAt = (address: string) => SNIPPETS.find((s) => addressOf(s.id
 const MOTION = { name: "joint trajectory controller", url: "https://control.ros.org/jazzy/doc/ros2_controllers/joint_trajectory_controller/doc/userdoc.html" };
 const WHEELS = { name: "differential drive controller", url: "https://control.ros.org/jazzy/doc/ros2_controllers/diff_drive_controller/doc/userdoc.html" };
 /** What the exported project's `robot` can do, as far as snippets ask it to (see ros/robot.py), and the part of ROS that does it. */
-export const CALLS: Record<string, { does: string; /** It takes time: the program waits for it. */ moves: boolean; ros?: typeof MOTION }> = {
+export const CALLS: Record<string, { does: string; /** It takes time: the program waits for it. */ moves: boolean; /** What a move made by it is called, if the move alone doesn't say. */ says?: string; ros?: typeof MOTION }> = {
   move_to: { does: "Sends joints to new positions and waits until they arrive. Joints it isn't told about stay where they are.", moves: true, ros: MOTION },
   pose: { does: "Looks up a saved pose. Your poses travel with the project, in `config/settings.yaml`.", moves: false },
   drive: { does: "Rolls straight ahead this many metres, and waits until the robot is there.", moves: true, ros: WHEELS },
   turn: { does: "Turns on the spot this many degrees, and waits until the robot has turned.", moves: true, ros: WHEELS },
   sees_tag: { does: "Waits for a fresh picture from the camera and says whether the tag is in it: `True` or `False`.", moves: false, ros: { name: "AprilTag detector", url: "https://github.com/christianrauch/apriltag_ros" } },
-  face_tag: { does: "Turns the camera so that the tag it just saw is in the middle of the picture. It works out the angles from where the camera saw it.", moves: true, ros: MOTION },
+  face_tag: { does: "Turns the camera so that the tag it just saw is in the middle of the picture. It works out the angles from where the camera saw it.", moves: true, says: "There it is: turns to face the tag", ros: MOTION },
   wait: { does: "Holds still for this many seconds, then carries on.", moves: true },
 };
 /** The calls of `robot` in a piece of Python, each once, in the order they come. */
@@ -47,7 +47,8 @@ function linesOf(python: string, moves: Segment[]): number[] {
 }
 
 function inWords({ from, to, move: { targets = {}, distance, turn, by } }: Segment, { joints, poses }: Context): string {
-  if (by === "face_tag") return "There it is: turns to face the tag";
+  const says = by && CALLS[by].says;
+  if (says) return says;
   if (distance) return `Rolls ${tidy(Math.abs(distance), 2)} m ${distance < 0 ? "backwards" : "forwards"}`;
   if (turn) return `Turns ${tidy(Math.abs(turn), 1)}° to the ${turn < 0 ? "right" : "left"}`;
   const asked = joints.filter((j) => j.name in targets);
@@ -66,7 +67,7 @@ export interface ExampleMove extends Timed {
   /** The line of the snippet's Python behind it, if it's the snippet's. */
   line: number | null;
 }
-interface Rehearsal extends Outcome { moves: ExampleMove[] }
+interface Rehearsal extends Omit<Outcome, "onceOnly"> { moves: ExampleMove[] }
 
 /** What these steps make a robot do, with a word for every move. */
 function rehearse(snippet: Snippet, session: Session, steps: Step[], poses: Poses, tag: TagSpot | null): Rehearsal {

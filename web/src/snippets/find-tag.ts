@@ -12,7 +12,7 @@ export const findTag: Snippet = {
   fields: (ctx, v) => {
     const range = rangeOf(byName(ctx, v.joint));
     return [
-      { key: "joint", label: "Joint that looks around", kind: "joint" },
+      { key: "joint", label: "Joint that looks around", kind: "joint", only: see(ctx).turners.map((j) => j.name) },
       { key: "start", label: "From", kind: "number", ...range }, { key: "end", label: "To", kind: "number", ...range },
       { key: "stops", label: "Times it stops to look", kind: "number", min: 2, max: 50, step: 1, unit: "", whole: true }, seconds("Each move takes"),
     ];
@@ -66,7 +66,7 @@ export const findTag: Snippet = {
     trouble: [
       ["It goes right past the tag", "The whole tag has to be in the picture at one of the stops. Stop more often, or bring the tag closer: beyond about 3.5 metres it's too small in the picture."],
       ["It never looks at the right height", "Only one joint looks around. Before this step, go to a pose in which the camera looks level."],
-      ["It works here but not with a real camera", "Print the tag at full size, with its white rim, and stick it to something flat. Blurred pictures, glare and a fold in the paper all hide it."],
+      ["It works here but not with a camera of your own", "Print the tag at full size, with its white rim, and stick it to something flat. Blurred pictures, glare and a fold in the paper all hide it."],
     ],
   },
 };

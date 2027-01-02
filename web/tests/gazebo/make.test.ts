@@ -10,7 +10,7 @@ import { PRESETS } from "../../src/presets";
 import { rosWorkspace } from "../../src/ros/export";
 import { Session } from "../../src/session";
 import { SNIPPETS } from "../../src/snippets";
-import { PICTURE, cameraParts, outwards, tagMatrix } from "../../src/sight";
+import { cameraParts, inPicture, outwards, tagMatrix } from "../../src/sight";
 import { standOf } from "../../src/stance";
 import { CARRIES } from "../carry";
 import { baseMatrix } from "../../src/wheels";
@@ -24,16 +24,15 @@ function write(id: string, s: Session) {
     mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, data);
   }
   if (block) { // how far the block should get from where it began, and where it should end up from there
-    const from = new Vector3(...block.at), last = s.segments.at(-1)!, far = s.segments.flatMap((x) => Array.from({ length: 11 }, (_, i) => x.start + (x.duration * i) / 10)).map((t) => {
+    const from = new Vector3(...block.at), far = s.segments.flatMap((x) => Array.from({ length: 11 }, (_, i) => x.start + (x.duration * i) / 10)).map((t) => {
       const { positions, place } = sample(s.segments, t)!;
       return new Vector3().setFromMatrixPosition(blockAt(block, t, partsAt(s.robot, standOf(s), positions, place))).sub(from);
     });
-    writeFileSync(join(out!, id, "block.txt"), `${Math.max(...far.map((v) => v.length()))} ${far.at(-1)!.toArray().join(" ")} ${last.start + last.duration}\n`);
+    writeFileSync(join(out!, id, "block.txt"), `${Math.max(...far.map((v) => v.length()))} ${far.at(-1)!.toArray().join(" ")}\n`);
   }
   if (s.sight && !s.lost) { // where in the picture the tag should be at the end
     const { positions, place } = sample(s.segments, Infinity)!, p = new Vector3().setFromMatrixPosition(s.sight.eye(positions, place).invert().multiply(tagMatrix(s.sight.tag)));
-    const k = PICTURE.width / 2 / Math.tan((PICTURE.across * Math.PI) / 360);
-    writeFileSync(join(out!, id, "sees.txt"), `${PICTURE.width / 2 - (p.y / p.x) * k} ${PICTURE.height / 2 - (p.z / p.x) * k}\n`);
+    writeFileSync(join(out!, id, "sees.txt"), `${inPicture(p).join(" ")}\n`);
   }
   if (!s.wheels) return;
   const { place } = sample(s.segments, Infinity)!, m = baseMatrix(place, s.wheels.centre).elements; // where it should end up: x, y and which way it faces

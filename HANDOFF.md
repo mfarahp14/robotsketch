@@ -37,6 +37,8 @@ The user gave creative freedom ("there is always work to do"). "Find the tag" is
 - Fetch's file has a sign wrong, so its colour camera looks into its own head. `ownCamera` turns such a camera round (only Fetch, of 91).
 - A camera placed inside a shell sees only the shell, so `mounted` moves it in front.
 
+Two reviews of this and the block found 20-odd things, and all but two are fixed. Left alone: on robots with many joints a repeating program jumps up to 3 degrees in the browser where it starts over, because facing the tag begins from wherever the joints are; and `camera.py` is in every export, for people's own programs.
+
 Not handled: parts of the robot or the block hiding the tag (in the browser it then still "sees" it), and a real camera's driver. Next idea: go to what it found, or pick the block up where a tag says it is.
 
 Gazebo with a camera needs `ros-jazzy-apriltag-ros` and, in a container without a screen, software EGL (`libegl-mesa0`, `LIBGL_ALWAYS_SOFTWARE=1`).

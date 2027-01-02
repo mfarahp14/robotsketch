@@ -7,11 +7,11 @@ import { inflateSync } from "node:zlib";
 import { Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { PRESETS } from "../src/presets";
-import { type Positions, drivenJoints, fromShown, parseUrdf, toShown } from "../src/robot";
+import { type Positions, drivenJoints, forwardKinematics, fromShown, parseUrdf, toShown } from "../src/robot";
 import { rosWorkspace } from "../src/ros/export";
 import { tagPdf, tagPng } from "../src/ros/tag";
 import { Session } from "../src/session";
-import { PATTERN, type Sight, type TagSpot, cameraParts, ownCamera, tagMatrix, waysOf } from "../src/sight";
+import { PATTERN, type Sight, type TagSpot, cameraParts, glance, inPicture, ownCamera, tagMatrix, waysOf } from "../src/sight";
 import { START, drive } from "../src/wheels";
 
 const open = (id: string) => { const s = new Session(null); s.openPreset(id); return s; };
@@ -44,6 +44,34 @@ describe("the camera", () => {
     const way = (rpy: string) => ownCamera(parseUrdf(`<robot name="r"><link name="head"/><link name="rgb_optical_frame"/><joint name="in" type="fixed"><parent link="head"/><child link="rgb_optical_frame"/><origin rpy="${rpy}"/></joint></robot>`))!.way;
     expect([way("-1.5708 0 -1.5708"), way("1.5708 0 -1.5708"), way("0 0 0")]).toEqual(["z", "-z", "z"]);
   });
+  it("gets out of every shell it's in, whichever comes first in the file", () => {
+    const box = (name: string, at: number, size: number) => `<link name="${name}"><visual><origin xyz="${at} 0 0"/><geometry><box size="${size} .1 .1"/></geometry></visual></link>`;
+    const bolt = (child: string) => `<joint name="to_${child}" type="fixed"><parent link="head"/><child link="${child}"/></joint>`, shells = [box("a", 0, 0.2), box("b", 0.18, 0.2)];
+    for (const order of [shells, shells.toReversed()]) {
+      const s = new Session(null);
+      s.openUrdf(`<robot name="r"><link name="base"/>${order.join("")}<link name="head"/><link name="eye_camera"/><joint name="neck" type="revolute"><parent link="base"/><child link="head"/><axis xyz="0 0 1"/><limit lower="-1" upper="1" effort="5" velocity="1"/></joint>${bolt("a")}${bolt("b")}${bolt("eye_camera")}</robot>`, new Map());
+      expect(sightIn(s).eye({}).elements[12]).toBeGreaterThan(0.28);
+    }
+  });
+  it("is still one camera after exporting, importing and exporting again", () => {
+    const s = finding(open("pan_tilt")), urdf = (s: Session) => [...rosWorkspace({ robot: s.robot, assets: s.assets, measures: s.measures, ...s.doc, sight: s.sight })].find(([p]) => p.endsWith("/robot.urdf"))![1] as string;
+    const again = new Session(null), first = urdf(s);
+    again.openUrdf(first, new Map());
+    finding(again);
+    const second = parseUrdf(urdf(again)), at = (r: typeof second) => forwardKinematics(r, {}).get("robotsketch_camera")!.elements;
+    expect(second.links.filter((l) => l.name === "robotsketch_camera").length).toBe(1);
+    expect(urdf(again).match(/<sensor /g)!.length).toBe(1);
+    at(parseUrdf(first)).forEach((v, i) => expect(at(second)[i]).toBeCloseTo(v, 5));
+  });
+  it("only offers joints that turn it", () => {
+    const s = open("arm");
+    s.change((d) => { d.camera = { link: "turntable", way: "x" }; });
+    finding(s);
+    expect(s.problems.flat()).toEqual([]);
+    finding(s, undefined, { joint: "elbow" });
+    expect(s.problems.flat().join()).toContain("doesn't turn the camera");
+    expect(open("slide_gripper").ctx.sight).toMatch(/No joint turns any of its parts/);
+  });
   it("holds its picture upright", () => {
     const { elements: e } = sightIn(open("pan_tilt")).eye({}); // ahead is x, and up is z
     expect([e[0], e[1], e[2], e[8], e[9], e[10]].map((v) => Math.round(v * 1e6) / 1e6 + 0)).toEqual([1, 0, 0, 0, 0, 1]);
@@ -73,6 +101,7 @@ describe("finding the tag", () => {
     rover.change((d) => { d.steps.unshift({ id: 9, snippet: "drive", values: { distance: 0.3, seconds: 1 } }); });
     expect(rover.lost).toBeNull();
     expect(rover.loopFrom).toBeNull();
+    expect([rover.onceOnly, pan.onceOnly]).toEqual([expect.stringContaining("Played once here"), null]);
   });
   it("finds it wherever it's put within sight, from wherever the robot has driven to", () => {
     for (const left of [-80, -30, 0, 45, 90]) { const s = finding(open("pan_tilt"), { away: 1, left, up: 0.4 }); expect(s.lost).toBeNull(); expect(off(s.sight!, s.segments.at(-1)!.to)).toBeLessThan(0.01); }
@@ -88,6 +117,17 @@ describe("finding the tag", () => {
       const { ctx } = { ctx: s.sightWith({ away: 1, left, up: 0.3 }) as Sight }, to = ctx.facing(Object.fromEntries(s.ctx.joints.map((j) => [j.name, 0])));
       for (const j of sight.turners) { expect(to[j.name]).toBeGreaterThanOrEqual(j.limit.lower); expect(to[j.name]).toBeLessThanOrEqual(j.limit.upper); }
     }
+  });
+});
+
+describe("what's drawn", () => {
+  it("is the corners of the tag once it's found, and of the picture before", () => {
+    const x = sightIn(open("pan_tilt")), eye = x.eye({}), tag = tagMatrix({ away: 1, left: 0, up: 0.3 }), seen = glance(eye, tag, true), not = glance(eye, tag, false);
+    expect(seen.ends.map((p) => Number(p.x.toFixed(9)))).toEqual([1, 1, 1, 1]);
+    const wide = Math.max(...seen.square.map((p) => p[0])) - Math.min(...seen.square.map((p) => p[0])), away = 1 - eye.elements[12];
+    expect(wide).toBeCloseTo((0.16 / away) * 554.256, 2);
+    expect(not.square).toEqual([]);
+    expect(not.ends.map((p) => inPicture(p.applyMatrix4(eye.clone().invert())).map(Math.round))).toEqual([[0, 0], [640, 0], [640, 480], [0, 480]]);
   });
 });
 

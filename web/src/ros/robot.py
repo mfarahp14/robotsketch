@@ -29,9 +29,10 @@ from .report import write_report
 PACKAGE = "__PACKAGE__"
 CONTROLLER = "/joints_controller/follow_joint_trajectory"
 WHEELS = "/wheels_controller"
+LOOKS = 3  # pictures without the tag before it's said not to be there
+PATIENCE = 30  # seconds to wait for those pictures
 CORRECTION = 2.0  # how eagerly driving catches up, per second
 CLOSE = {"m": 0.01, "degrees": 1.0}  # a drive or turn counts as done this near its goal...
-LOOKS = 3  # pictures without the tag before it's said not to be there
 SETTLED = 0.3  # ...for this many seconds, as a heavy robot can swing right past it
 
 
@@ -198,7 +199,7 @@ class Robot:
         if self._pretend:
             self._tag = self.camera.pretend_to_see(self._target, self._place or (0.0, 0.0, 0.0))
         else:
-            asked, heard = self._node.get_clock().now().nanoseconds, time.monotonic()
+            asked, heard = self._node.get_clock().now().nanoseconds, time.monotonic()  # the clock of the pictures, and ours, which never stands still
             self._pictures, self._tags = [], {}
             while True:
                 rclpy.spin_once(self._node, timeout_sec=0.1)
@@ -211,8 +212,9 @@ class Robot:
                     break
                 if sum(1 for stamp, has_tag in self._pictures if stamp >= asked and not has_tag) >= LOOKS:
                     break
-                if not fresh and time.monotonic() - heard > 30:
-                    raise RuntimeError("No pictures are coming from the camera. The messages above may say why.")
+                if time.monotonic() - heard > PATIENCE:
+                    raise RuntimeError(f"Waited {PATIENCE} seconds for the camera, and " + (
+                        "hardly any pictures came that could be used." if fresh else "no pictures came.") + " The messages above may say why.")
         self._log("The camera sees the tag" if self._tag else "No tag here")
         return self._tag is not None
 

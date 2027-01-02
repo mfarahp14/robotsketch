@@ -18,7 +18,7 @@ export function answersForm(id: string, step: Step, ctx: Context, low: boolean, 
           iconButton(`${own}-x-${i}`, "close", `Remove ${p}`, () => put(list.toSpliced(i, 1))))),
         button(`${own}-add`, "Add pose", () => put([...list, poses[0] ?? ""]), {}, "plus")), below);
     }
-    const box = f.kind === "number" ? numberBox(own, v, f, put) : picker(own, f.kind === "joint" ? joints : poses, v as string, put);
+    const box = f.kind === "number" ? numberBox(own, v, f, put) : picker(own, f.kind === "joint" ? f.only ?? joints : poses, v as string, put);
     if (below) { box.setAttribute("aria-invalid", "true"); box.setAttribute("aria-describedby", below.id); }
     return h("div", { className: f.kind === "joint" ? "field wide" : "field" }, h("label", { for: own }, f.label, f.kind === "number" && f.unit && ` (${f.unit})`), box, below);
   };

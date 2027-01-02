@@ -1,6 +1,6 @@
 // The printed tag as files: a sheet to print, and the same thing standing in Gazebo.
 import { zlibSync } from "fflate";
-import { PATTERN, SHEET, type TagSpot } from "../sight";
+import { PATTERN, SHEET, type TagSpot, tagMatrix } from "../sight";
 import { n } from "../urdf-edit";
 
 const N = PATTERN.length, MM = 72 / 25.4; // PDF counts in points
@@ -55,7 +55,7 @@ export const tagStand = ({ up }: TagSpot): { size: [number, number, number]; at:
   { size: [POST, POST, up], at: [-THIN - POST / 2 - 0.001, 0, -up / 2] },
 ];
 export function tagSdf(spot: TagSpot, pkg: string, colour: string): string {
-  const a = (spot.left * Math.PI) / 180, pose = [spot.away * Math.cos(a), spot.away * Math.sin(a), spot.up, 0, 0, a + Math.PI].map((v) => n(v)).join(" ");
+  const m = tagMatrix(spot).elements, pose = [...m.slice(12, 15), 0, 0, Math.atan2(m[1], m[0])].map((v) => n(v)).join(" ");
   const looks = [`<ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><pbr><metal><albedo_map>model://${pkg}/things/tag.png</albedo_map><metalness>0</metalness><roughness>1</roughness></metal></pbr>`, ...Array(2).fill(`<ambient>${colour}</ambient><diffuse>${colour}</diffuse>`)];
   return `<?xml version="1.0"?>
 <sdf version="1.9">

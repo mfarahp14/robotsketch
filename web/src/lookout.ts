@@ -3,15 +3,16 @@ import * as THREE from "three";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
+import { TABLE_COLOUR } from "./block";
 import { h } from "./dom";
 import { type Area, INK, PEN, flat } from "./drawing";
-import { PICTURE, PATTERN, SHEET, TAG_SIZE, TALL, type Sight, type TagSpot, corners, tagMatrix } from "./sight";
+import { PICTURE, PATTERN, SHEET, TALL, type Sight, type TagSpot, glance, tagMatrix } from "./sight";
 import { tagStand } from "./ros/tag";
 import type { Positions } from "./robot";
 import type { Place } from "./wheels";
 
 const pattern = (() => {
-  const n = PATTERN.length, paper = [255, 255, 255, 255], black = [26, 29, 66, 255], t = new THREE.DataTexture(Uint8Array.from(PATTERN.toReversed().flatMap((row) => [...row].flatMap((c) => (c === "1" ? paper : black)))), n, n);
+  const n = PATTERN.length, paper = [255, 255, 255, 255], black = [...new THREE.Color(INK).convertLinearToSRGB().toArray().map((v) => Math.round(v * 255)), 255], t = new THREE.DataTexture(Uint8Array.from(PATTERN.toReversed().flatMap((row) => [...row].flatMap((c) => (c === "1" ? paper : black)))), n, n);
   t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
   return t;
@@ -54,10 +55,9 @@ export class Lookout {
     this.sign.clear();
     if (this.sign.visible) this.build(sight!.tag);
   }
-  get watching(): boolean { return !!this.sight; }
   private build(tag: TagSpot): void {
     for (const [i, { size, at }] of tagStand(tag).entries()) {
-      const part = i ? new THREE.Mesh(new THREE.BoxGeometry(...size), flat({ color: new THREE.Color("#f5f5fa") }))
+      const part = i ? new THREE.Mesh(new THREE.BoxGeometry(...size), flat({ color: new THREE.Color(TABLE_COLOUR) }))
         : new THREE.Mesh(new THREE.PlaneGeometry(SHEET, SHEET).applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0))), flat({ color: new THREE.Color("#fff"), map: pattern }));
       part.position.set(...at);
       this.sign.add(part);
@@ -77,16 +77,12 @@ export class Lookout {
     const at = this.sight.eye(positions, place), tag = tagMatrix(this.tag), found = this.sign.visible && this.sight.sees(positions, place, this.tag), from = new THREE.Vector3().setFromMatrixPosition(at);
     this.sign.matrix.copy(tag);
     this.sign.updateMatrixWorld(true);
-    // To the corners of the tag once it's found, and until then a short way out to the corners of the picture.
-    const half = Math.tan((PICTURE.across * Math.PI) / 360), far = Math.min(0.4, from.distanceTo(new THREE.Vector3().setFromMatrixPosition(tag)) * 0.35);
-    const ends = found ? corners(SHEET).map((c) => c.applyMatrix4(tag)) : [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([y, z]) => new THREE.Vector3(1, y * half, z * TALL).multiplyScalar(far).applyMatrix4(at));
+    const { ends, square } = glance(at, tag, found);
     this.lines.geometry.dispose();
     this.lines.geometry = new LineSegmentsGeometry().setPositions(ends.flatMap((e, i) => [from, e, e, ends[(i + 1) % 4]]).flatMap((p) => p.toArray()));
     this.reach.color.set(found ? PEN : INK);
     this.reach.linewidth = found ? 2.5 : 1.25;
-    // The same square in the picture.
-    const seen = corners(TAG_SIZE).map((c) => { const p = c.applyMatrix4(tag).applyMatrix4(at.clone().invert()), k = PICTURE.width / 2 / half; return `${(PICTURE.width / 2 - (p.y / p.x) * k).toFixed(1)},${(PICTURE.height / 2 - (p.z / p.x) * k).toFixed(1)}`; });
-    this.mark.innerHTML = found ? `<polygon points="${seen.join(" ")}"/>` : "";
+    this.mark.innerHTML = found ? `<polygon points="${square.map((p) => p.map((v) => v.toFixed(1)).join()).join(" ")}"/>` : "";
     this.frame.classList.toggle("found", found);
     const says = found ? "It sees the tag" : this.sign.visible ? "No tag in sight" : "What its camera sees";
     if (this.says.textContent !== says) this.says.textContent = says;

@@ -167,6 +167,7 @@ One variable font does everything. Its casual end (`CASL 1`) is the hand that sk
 - **Headline** (800, 25px, 1.15, casual): what a tab asks, such as "What should it do?". 34px for a lesson's title.
 - **Title** (750, 17px, 1.3, casual): a part of a tab, or a step. 21px in a lesson.
 - **Body** (450, 15px, 1.5, plain): everything you read. 16px at 1.6 in a lesson, in lines of at most 620px.
+- **Small title** (700, 15px, casual): a group of boxes inside a step.
 - **Label** (550, 14px, plain): the name of a box. Sizes and joints in a list are body text. Explanations are 14px in soft ink.
 - **Button** (650, 15px, casual): also tabs. The names of robots are 14px at 700.
 - **Code** (450, 13.5px, 1.62, monospaced): Python, commands (15px), and every number that changes while you look at it.
@@ -196,7 +197,7 @@ On the page, a white sheet on coloured paper is depth enough. What scrolls fades
 
 ## Shapes
 
-Corners are soft and get rounder with size: 12px on controls, 14px on blocks such as Python, 20px on the sheet, and a round Play button. Steps and lessons are circles on a line, 2px in ink, which becomes 4px in pen where the robot has been.
+Corners are soft and get rounder with size: 12px on controls, 14px on blocks such as Python, 20px on the sheet, and a round Play button. The camera's picture has 6px, because its corners are drawn square and would stick out of a rounder frame. Steps and lessons are circles on a line, 2px in ink, which becomes 4px in pen where the robot has been.
 
 Icons are drawn with one line, 2 wide on a 24 by 24 sheet, with round ends. An icon of something the robot does ends in a filled pen dot, and its line is the path of that movement.
 
