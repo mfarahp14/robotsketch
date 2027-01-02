@@ -52,6 +52,7 @@ export class Stage {
     this.viewer?.plan(trace(session.robot, session.measures, stand, program.segments));
     this.pose();
     if (another || robot === "new") this.viewer?.present(!eye);
+    else if (robot === "filled") this.viewer?.present(false); // its colours are known only now
     if (eye) this.viewer?.lookFrom(eye);
     if (this.viewer) {
       document.documentElement.style.setProperty("--paper", this.viewer.paper);
@@ -62,7 +63,7 @@ export class Stage {
   /** Shows the robot where its player has it, and what time it is. */
   pose(): void {
     const { player } = this.act();
-    this.viewer?.from(player.lap);
+    this.viewer?.linesFrom(player.lap);
     this.viewer?.pose(player.positions, player.place, player.strayed ? null : player.now);
     this.bar.show();
   }

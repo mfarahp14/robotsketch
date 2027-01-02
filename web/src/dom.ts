@@ -27,10 +27,15 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<s
 }
 /** Plain text in which words between `backticks` are code. */
 export const worded = (text: string): Child[] => text.split("`").map((part, i) => (i % 2 ? h("code", {}, part) : part));
-/** Calls `on` while a control has the pointer or the focus, and `off` when it loses it. */
+/** Whether someone asked their device for less motion. */
+export const still = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+let focused: { control: HTMLElement; on(): void } | null = null;
+/** Calls `on` when a control gets the pointer or the focus, and `off` once it has neither. What the pointer is on goes first, and then it's the turn of what has the focus again. */
 export function whileUsed(control: HTMLElement, on: () => void, off: () => void): void {
-  for (const type of ["pointerenter", "focusin"]) control.addEventListener(type, on);
-  for (const type of ["pointerleave", "focusout"]) control.addEventListener(type, off);
+  control.addEventListener("pointerenter", on);
+  control.addEventListener("pointerleave", () => { off(); if (focused?.control.isConnected) focused.on(); });
+  control.addEventListener("focusin", () => { focused = { control, on }; on(); });
+  control.addEventListener("focusout", () => { focused = null; if (!control.matches(":hover")) off(); });
 }
 /** A button with words on it, after an icon if it's given one. */
 export const button = (id: string, text: string, onclick: () => unknown, props: Record<string, unknown> = {}, picture?: IconName) =>

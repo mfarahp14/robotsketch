@@ -2,7 +2,7 @@
 // The lesson's own text is in the snippet's file. Nothing here draws.
 import { type Move, type Segment, totalTime } from "./motion";
 import { type Playable, Player } from "./player";
-import { placesOf, unitOf } from "./robot";
+import { tidy, withUnit } from "./robot";
 import { type Outcome, Session } from "./session";
 import { standOf } from "./stance";
 import { trace } from "./trace";
@@ -41,14 +41,13 @@ function linesOf(python: string, moves: number): number[] {
   return Array.from({ length: moves }, (_, k) => once[k] ?? again[(k - once.length) % again.length]);
 }
 
-const tidy = (v: number, places: number) => String(Number(v.toFixed(places))).replace("-", "−");
 function inWords({ targets = {}, distance, turn }: Move, { from, to }: Segment, { joints, poses }: Context): string {
   if (distance) return `Rolls ${tidy(Math.abs(distance), 2)} m ${distance < 0 ? "backwards" : "forwards"}`;
   if (turn) return `Turns ${tidy(Math.abs(turn), 1)}° to the ${turn < 0 ? "right" : "left"}`;
   const asked = joints.filter((j) => j.name in targets);
   if (!asked.length) return "Holds still";
   if (asked.every((j) => from[j.name] === to[j.name])) return "Stays where it is: it's already there";
-  if (asked.length <= 3) return asked.map((j) => `${j.name} to ${tidy(targets[j.name], placesOf(j))}${unitOf(j) === "m" ? " m" : "°"}`).join(", ");
+  if (asked.length <= 3) return asked.map((j) => `${j.name} to ${withUnit(j, targets[j.name])}`).join(", ");
   const pose = Object.keys(poses).find((name) => asked.every((j) => poses[name][j.name] === targets[j.name]));
   return pose ? `${asked.length} joints go to “${pose}”` : `${asked.length} joints move together`;
 }
@@ -178,10 +177,10 @@ export class Example implements Playable, Rehearsal {
     this.steps.splice(0, this.steps.length, ...this.with(values));
     this.restart();
   }
-  /** Takes in a change to the open robot, such as 3D files that arrived. The answers stay, unless another robot has to show it now. */
-  follow(): Example {
+  /** Takes in a change to the open robot, such as 3D files that arrived. The answers stay, unless the open robot `isNew` or another one has to show it now. */
+  follow(isNew: boolean): Example {
     this.known = null;
-    if ((typeof sceneFor(this.snippet, this.open) === "string") !== !!this.why) return new Example(this.snippet, this.open);
+    if (isNew || (typeof sceneFor(this.snippet, this.open) === "string") !== !!this.why) return new Example(this.snippet, this.open);
     this.work();
     this.player.follow(false);
     return this;

@@ -110,6 +110,18 @@ print(json.dumps(out))`;
     e.fill({ seconds: 0.1 });
     expect(e.moves[0]).toMatchObject({ asked: 0.1, late: true });
   });
+  it("follows the robot that's open", () => {
+    const s = open("arm"), e = new Example(snippetById("sweep"), s);
+    e.answer("times", 3);
+    expect(e.follow(false)).toBe(e); // the answers stay
+    s.openPreset("pan_tilt");
+    const next = e.follow(true);
+    expect([next.problems.flat(), next.moves.length > 0, next.ctx.joints.map((j) => j.name)]).toEqual([[], true, s.ctx.joints.map((j) => j.name)]);
+    const drive = new Example(snippetById("drive"), s);
+    expect(drive.why).not.toBe("");
+    s.openPreset("rover");
+    expect(drive.follow(false)).toMatchObject({ why: "", session: s }); // it can show it itself now
+  });
   it("stops when an answer is wrong, and says what's wrong", () => {
     const e = new Example(snippetById("sweep"), open("arm"));
     e.player.play();

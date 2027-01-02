@@ -9,7 +9,8 @@ import { type Vec3, drivenJoints, forwardKinematics, parseUrdf } from "../src/ro
 import { Session } from "../src/session";
 import { middleOf, standOf } from "../src/stance";
 import { sticks } from "../src/stick";
-import { trace } from "../src/trace";
+import { fresh, swell, trace } from "../src/trace";
+import { baseMatrix } from "../src/wheels";
 
 const open = (id: string, ...steps: [string, object][]) => {
   const s = new Session(null);
@@ -35,16 +36,42 @@ describe("the lines a robot draws", () => {
     expect(lines(open("arm", ["wait", { seconds: 2 }]))).toMatchObject({ limbs: [], way: null });
     const s = open("arm");
     s.change((d) => { d.steps = []; });
-    expect(lines(s)).toEqual({ times: [], limbs: [], way: null });
+    expect(lines(s)).toMatchObject({ times: [], limbs: [], way: null });
   });
   it("run along the floor behind a robot that drives", () => {
     const s = open("rover", ["drive", { distance: 1, seconds: 4 }], ["turn", { angle: 90, seconds: 4 }], ["drive", { distance: 1, seconds: 4 }]), { way } = lines(s), [x, y] = standOf(s).centre;
     expect(away(way![0], [x, y, 0])).toBeLessThan(1e-9);
     expect(away(way!.at(-1)!, [x + 1, y + 1, 0])).toBeLessThan(1e-9);
   });
+  it("go along with a robot that drives, at the height it stands at", () => {
+    const s = open("rover", ["sweep", { joint: drivenJoints(open("rover").robot)[0].name, start: -90, end: 90, seconds: 2, times: 6 }], ["drive", { distance: 1, seconds: 4 }]);
+    const stand = { ...standOf(s), height: 0.4 }, { limbs, times } = trace(s.robot, s.measures, stand, s.segments);
+    expect(limbs).toHaveLength(1);
+    const { positions, place } = sample(s.segments, times.at(-1)!)!, where = forwardKinematics(s.robot, positions), base = baseMatrix(place, stand.centre);
+    const spots = s.robot.links.map((l) => { const p = new Vector3(...middleOf(s.robot, s.measures, l.name)).applyMatrix4(where.get(l.name)!); p.z += stand.height; return p.applyMatrix4(base).toArray() as Vec3; });
+    expect(Math.min(...spots.map((p) => away(p, limbs[0].at(-1)!)))).toBeLessThan(1e-9);
+    expect(limbs[0].at(-1)![0] - limbs[0][0][0]).toBeCloseTo(1, 1);
+  });
+});
+
+describe("how a line is drawn", () => {
+  const along = (...xs: number[]): Vec3[] => xs.map((x) => [x, 0, 0]);
+  it("is dashed once where the robot goes back over it", () => {
+    expect(fresh(along(0, 1, 2, 3, 2, 1, 0), 0.1)).toEqual([along(0, 1, 2, 3)]);
+    expect(fresh([...along(0, 1, 2, 1), [1, 1, 0]], 0.1)).toEqual([along(0, 1, 2), [[1, 0, 0], [1, 1, 0]]]);
+  });
+  it("is thicker where the robot is slower", () => {
+    const [, fast, slow] = swell(along(0, 2, 2.5), [0, 1, 2]);
+    expect(slow).toBeGreaterThan(fast);
+  });
 });
 
 describe("a pose as a scribble", () => {
+  it("shows how the robot stands, the right way up", () => {
+    const s = open("arm"), [up, bent] = sticks(s.robot, s.measures, [{}, { shoulder: 1.2, elbow: 0.8 }], 96, 72), foot = Number(/^M\S+ ([^ML]+)/.exec(up.lines)![1]);
+    expect(up.pens[0][1]).toBeLessThan(foot - 40); // y goes down
+    expect(bent.pens[0][1]).toBeGreaterThan(up.pens[0][1] + 10);
+  });
   it("fits its sheet, with the pen at the end of a line", () => {
     for (const p of PRESETS) {
       const s = open(p.id), q = drivenJoints(s.robot), poses = [0, 0.3, 1].map((part) => Object.fromEntries(q.map((j) => [j.name, j.limit.lower + (j.limit.upper - j.limit.lower) * part])));

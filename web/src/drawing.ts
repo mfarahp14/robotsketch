@@ -4,6 +4,8 @@ import * as THREE from "three";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import type { Vec3 } from "./robot";
+import { fresh, swell } from "./trace";
 
 /** The colours of the drawing's lines. The page uses the same ones (style.css). */
 export const INK = "#1a1d42", PEN = "#2032ee";
@@ -111,38 +113,10 @@ export class Shadows {
   }
 }
 
-type Point = [number, number, number];
-/** The stretches of a line that don't go over ground it has been on before, give or take `near`. Dashes on top of dashes would be a mess. */
-function fresh(line: Point[], near: number): Point[][] {
-  const been = new Map<string, number>(), out: Point[][] = [], cell = (p: Point, by: Point) => p.map((v, i) => Math.round(v / near) + by[i]).join();
-  const about = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z): Point => [x, y, z])));
-  let far = 0, going = false;
-  line.forEach((p, i) => {
-    const last = line[i - 1] ?? p, step = Math.hypot(...p.map((v, k) => v - last[k]));
-    const again = about.some((by) => { const when = been.get(cell(p, by)); return when !== undefined && far + step - when > near * 4; });
-    if (!again) {
-      if (!going) out.push(i ? [last] : []);
-      out.at(-1)!.push(p);
-      const pieces = Math.max(1, Math.ceil(step / near)); // points can be further apart than `near`, and the ground between them counts too
-      for (let n = 1; n <= pieces; n++) {
-        const key = cell(last.map((v, k) => v + ((p[k] - v) * n) / pieces) as Point, [0, 0, 0]);
-        if (!been.has(key)) been.set(key, far + (step * n) / pieces);
-      }
-    }
-    far += step;
-    going = !again;
-  });
-  return out.filter((s) => s.length > 1);
-}
-/** How thick the ink is at each point, as a share of the usual: a pen leaves more of it where it slows down. */
-function swell(line: Point[], times: number[]): number[] {
-  const speed = line.map((p, i) => (i ? Math.hypot(...p.map((v, k) => v - line[i - 1][k])) / (times[i] - times[i - 1] || 1) : 0)), most = Math.max(...speed) || 1;
-  return speed.map((v) => 1.5 - 0.8 * (v / most));
-}
 /** The line a robot draws: dashes where it will go, and blue ink as it gets there, with the pen's tip at the end. */
 export class Trail extends THREE.Group {
   private ahead = new LineMaterial({ color: INK, linewidth: 1.25, transparent: true, depthWrite: false, dashed: true, dashSize: 1, gapSize: 0.75 });
-  private inked = new LineMaterial({ color: PEN, linewidth: 4, transparent: true }); // so that it's drawn after the dashes, and covers them
+  private pen = new LineMaterial({ color: PEN, linewidth: 4, transparent: true }); // so that it's drawn after the dashes, and covers them
   private tip = new THREE.ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false, uniforms: { pen: { value: new THREE.Color(PEN) }, size: { value: 1 } },
     vertexShader: "uniform float size; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = size; }",
@@ -157,28 +131,28 @@ export class Trail extends THREE.Group {
   /** The lines it has yet to draw. */
   readonly planned = new THREE.Group();
   /** How thick the lines are, as a share of the usual. */
-  set weight(w: number) { this.inked.linewidth = 4 * w; }
+  set weight(w: number) { this.pen.linewidth = 4 * w; }
   private done: Line2[] = [];
-  private limbs: Point[][] = [];
+  private limbs: Vec3[][] = [];
   private tips = new THREE.Points(new THREE.BufferGeometry(), this.tip);
 
   constructor(pixels: number) {
     super();
-    this.inked.vertexShader = this.inked.vertexShader.replace("uniform float linewidth;", "uniform float linewidth; attribute vec2 thick;").replace("offset *= linewidth;", "offset *= linewidth * ( position.y < 0.5 ? thick.x : thick.y );");
+    this.pen.vertexShader = this.pen.vertexShader.replace("uniform float linewidth;", "uniform float linewidth; attribute vec2 thick;").replace("offset *= linewidth;", "offset *= linewidth * ( position.y < 0.5 ? thick.x : thick.y );");
     this.tip.uniforms.size.value = 15 * pixels;
     this.matrixAutoUpdate = false;
     this.tips.frustumCulled = false;
     this.tips.renderOrder = 2;
   }
   /** Takes on new lines: one through the air for each limb, and the way the robot drives, if it does, with when it's at each point of them. `dash` is how long a dash is, in metres. */
-  show(limbs: Point[][], way: Point[] | null, times: number[], dash: number): void {
+  show(limbs: Vec3[][], way: Vec3[] | null, times: number[], dash: number): void {
     for (const l of [...this.done, ...this.planned.children as Line2[]]) l.geometry.dispose();
     this.clear();
     this.planned.clear();
     this.limbs = limbs;
     this.tips.geometry.dispose();
     this.tips.geometry = new THREE.BufferGeometry();
-    const line = (at: Point[], look: LineMaterial) => {
+    const line = (at: Vec3[], look: LineMaterial) => {
       const l = new Line2(new LineGeometry().setPositions(at.flat()), look);
       l.frustumCulled = false;
       return l;
@@ -186,7 +160,7 @@ export class Trail extends THREE.Group {
     const all = way ? [way, ...limbs] : limbs;
     this.ahead.dashScale = 1 / dash;
     this.done = all.map((at) => {
-      const l = line(at, this.inked), thick = swell(at, times);
+      const l = line(at, this.pen), thick = swell(at, times);
       l.geometry.setAttribute("thick", new THREE.InstancedBufferAttribute(Float32Array.from(thick.slice(1).flatMap((t, i) => [thick[i], t])), 2)); // at both ends of each piece
       return l;
     });
@@ -218,7 +192,7 @@ export class Outlines {
   private target = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
   private facing = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   private eye = new THREE.PerspectiveCamera();
-  private pen = new THREE.ShaderMaterial({
+  private lines = new THREE.ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false,
     uniforms: {
       facing: { value: this.target.texture }, depth: { value: this.target.depthTexture }, texel: { value: new THREE.Vector2() }, size: { value: new THREE.Vector2() }, reach: { value: new THREE.Vector2() },
@@ -256,7 +230,7 @@ export class Outlines {
         #include <colorspace_fragment>
       }`,
   });
-  private page = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.pen);
+  private page = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.lines);
   private square = new THREE.OrthographicCamera();
 
   constructor() { this.page.frustumCulled = false; }
@@ -279,7 +253,7 @@ export class Outlines {
     renderer.setRenderTarget(null);
     scene.overrideMaterial = null;
     scene.background = background;
-    const u = this.pen.uniforms;
+    const u = this.lines.uniforms;
     u.fine.value = fine;
     u.bold.value = 1.15 * k * weight;
     u.thin.value = 0.42 * k * weight;
@@ -289,11 +263,11 @@ export class Outlines {
   }
   /** How far along a new drawing is: its lines, then its colours, each from 0 to 1. */
   progress(lines: number, colours: number, paper: THREE.Color): void {
-    this.pen.uniforms.stage.value.set(lines * 1.05, colours);
-    this.pen.uniforms.paper.value.copy(paper);
+    this.lines.uniforms.stage.value.set(lines * 1.05, colours);
+    this.lines.uniforms.paper.value.copy(paper);
   }
   /** How high in this part of the picture there are lines by now. Above that, a new robot isn't there yet. */
-  reached({ y, h }: Area): number { return y + h * this.pen.uniforms.stage.value.x; }
+  reached({ y, h }: Area): number { return y + h * this.lines.uniforms.stage.value.x; }
   /** Draws the edges on top of the picture, where they were found. */
   ink(renderer: THREE.WebGLRenderer, { x, y, w, h }: Area): void {
     const all = renderer.getSize(new THREE.Vector2());

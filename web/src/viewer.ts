@@ -1,18 +1,19 @@
 // Draws a Robot at given joint positions. Knows nothing about presets, snippets or files.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { Marks } from "./annotate";
 import type { Assets } from "./assets";
+import { still } from "./dom";
 import { type Area, MARKED, Outlines, Shadows, Squares, Trail, flat, lights } from "./drawing";
-import { type Mark, Marks } from "./marks";
+import type { Mark } from "./marks";
 import { loadMesh, painting } from "./meshes";
-import { paperFor } from "./paper";
+import { PAPERS, paperFor } from "./paper";
+import { FRONT } from "./stick";
 import type { Stand, Trace } from "./trace";
 import { type Place, START, baseMatrix } from "./wheels";
 import { type Positions, type Robot, type Shape, forwardKinematics, poseMatrix } from "./robot";
 
 const DEFAULT_COLOR: NonNullable<Shape["color"]> = [0.8, 0.8, 0.83, 1];
-/** Where a new robot is looked at from. */
-const FRONT = new THREE.Vector3(0.75, -1, 0.5).normalize();
 /** How long a new robot takes to be drawn and coloured in, and what it will do after that, in ms. */
 const LINES = 620, COLOURS = 520, PLAN = 320;
 
@@ -41,7 +42,7 @@ export class Viewer {
   private size = { w: 1, h: 1 };
   private begun = -Infinity; // when the robot began to be drawn
   /** The colour of the paper the robot is on. */
-  paper = "#a7e3f4";
+  paper: string = PAPERS.sky;
 
   /** `host` is filled with the drawing, and `clear` lies over the part of it that can be seen. */
   constructor(private host: HTMLElement, private clear: HTMLElement) {
@@ -91,7 +92,7 @@ export class Viewer {
   present(isNew: boolean): void {
     this.paper = paperFor(this.robot!.name, this.colours());
     if (!isNew) return;
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) this.begun = performance.now();
+    if (!still()) this.begun = performance.now();
     this.fit(true);
   }
   get eye(): Eye { return { at: this.camera.position.clone(), to: this.controls.target.clone(), follows: this.follows }; }
@@ -192,12 +193,12 @@ export class Viewer {
   }
 
   /** Takes on the lines the robot will draw, to be shown by the next `pose`. */
-  plan({ times, limbs, way }: Trace): void {
+  plan({ times, limbs, way, size }: Trace): void {
     this.times = times;
-    this.trail.show(limbs, way, times, this.box().getSize(new THREE.Vector3()).length() / 28);
+    this.trail.show(limbs, way, times, size / 28);
   }
   /** Moves the lines to where the robot starts its next round. */
-  from(lap: Place): void {
+  linesFrom(lap: Place): void {
     this.trail.matrix.copy(baseMatrix(lap, this.stand.centre));
     this.trail.updateMatrixWorld(true);
   }

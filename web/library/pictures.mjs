@@ -40,7 +40,9 @@ const page = await browser.newPage();
 await page.goto("http://localhost:5199/");
 const starters = [];
 const LIVELY = { arm: 1.8, pan_tilt: 9.4, slide_gripper: 5.2, rover: 5.8 }; // seconds into its program, to catch it in the act
-for (const [id, t] of Object.entries(LIVELY)) {
+for (const id of await page.$$eval("[id^=preset-]", (all) => all.map((el) => el.id.slice(7)))) { // in the order the page shows them
+  const t = LIVELY[id];
+  if (t === undefined) throw new Error(`Say in LIVELY when to draw ${id}.`);
   await page.click(`#preset-${id}`);
   await page.evaluate((t) => { const time = document.querySelector("#time"); time.value = t; time.dispatchEvent(new Event("input")); }, t);
   await page.waitForTimeout(300);

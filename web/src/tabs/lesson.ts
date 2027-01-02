@@ -1,5 +1,5 @@
 // A lesson about one snippet, shown in place of the program: what it does, an example to watch and change, and the Python behind it.
-import { $, button, h, notify, worded } from "../dom";
+import { $, button, h, notify, still, worded } from "../dom";
 import { icon } from "../icons";
 import { CALLS, type Example, addressOf, callsIn } from "../lesson";
 import { python } from "../python";
@@ -73,7 +73,6 @@ export function lessonPage(app: App) {
     const next = SNIPPETS[SNIPPETS.indexOf(snippet) + 1];
     return h("section", { className: "next" }, next ? button("lesson-next", `Next: ${next.title}`, () => app.read(next.id)) : button("lesson-next", "That was the last one. Back to your program", () => app.close()));
   }
-  const still = () => matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
   return {
     draw(example: Example) {

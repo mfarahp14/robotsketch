@@ -1,4 +1,4 @@
-// Every small picture on the page, drawn with one line: 2 wide on a sheet of 24 by 24, with round ends.
+// The small pictures on buttons, each drawn with one line (a snippet brings its own): 2 wide on a sheet of 24 by 24, with round ends.
 
 const PATHS = {
   play: "M7 4.5v15l12-7.5z", pause: "M6.5 5.5h3v13h-3zM14.5 5.5h3v13h-3z", undo: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3", redo: "m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
@@ -12,9 +12,14 @@ export type IconName = keyof typeof PATHS;
 /** A drawing of something the robot does: the line, and where on it the blue pen is, as in the app's own mark. */
 export interface Drawn { line: string; pen: [x: number, y: number] }
 
+/** A drawing made of shapes, as an element. */
+export function svg(className: string, box: string, inside: string): SVGElement {
+  const t = document.createElement("template");
+  t.innerHTML = `<svg class="${className}" viewBox="${box}" aria-hidden="true">${inside}</svg>`;
+  return t.content.firstElementChild as SVGElement;
+}
 /** An icon, by name or as drawn. Always next to words, or on a button that has a name of its own. */
 export function icon(of: IconName | Drawn): SVGElement {
-  const t = document.createElement("template"), { line, pen = null } = typeof of === "string" ? { line: PATHS[of] } : of;
-  t.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${line}"/>${pen ? `<circle class="pen" cx="${pen[0]}" cy="${pen[1]}" r="2.9"/>` : ""}</svg>`;
-  return t.content.firstElementChild as SVGElement;
+  const { line, pen = null } = typeof of === "string" ? { line: PATHS[of] } : of;
+  return svg("icon", "0 0 24 24", `<path d="${line}"/>${pen ? `<circle class="pen" cx="${pen[0]}" cy="${pen[1]}" r="2.9"/>` : ""}`);
 }

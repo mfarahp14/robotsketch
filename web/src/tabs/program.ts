@@ -1,5 +1,5 @@
 // The third tab: building a program out of snippets.
-import { $, count, h, iconButton } from "../dom";
+import { $, count, h, iconButton, still } from "../dom";
 import { icon } from "../icons";
 import { SNIPPETS, type Values, answer, snippetById } from "../snippets";
 import { answersForm } from "./answers";
@@ -52,7 +52,7 @@ export function programTab(app: App) {
     /** Brings a step that's new into view, once it's on the page. */
     drawn() {
       const ids = session.doc.steps.map((s) => s.id), fresh = had ? ids.filter((id) => !had!.includes(id)) : [];
-      if (fresh.length === 1) $(`step-${ids.indexOf(fresh[0])}`).scrollIntoView({ block: "nearest", behavior: matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      if (fresh.length === 1) $(`step-${ids.indexOf(fresh[0])}`).scrollIntoView({ block: "nearest", behavior: still() ? "auto" : "smooth" });
       had = ids;
     },
     /** Marks the step being done, and the ones that are over. */

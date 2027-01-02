@@ -14,6 +14,8 @@ export interface Trace {
   limbs: Vec3[][];
   /** Along the floor, if it drives. */
   way: Vec3[] | null;
+  /** How big the robot is, in metres, which the dashes go by. */
+  size: number;
 }
 /** Where a robot stands: the height of its origin, and the point on the floor it turns about. */
 export interface Stand { height: number; centre: [number, number] }
@@ -31,8 +33,8 @@ export function ends(robot: Robot): string[] {
 export function trace(robot: Robot, measures: Measures, { height, centre }: Stand, segments: Segment[]): Trace {
   const each = Math.max(5, Math.min(48, Math.floor(900 / Math.max(1, segments.length)))); // points to a move
   const times = segments.flatMap((s) => Array.from({ length: each }, (_, i) => s.start + (s.duration * i) / each));
-  const last = segments.at(-1);
-  if (!last) return { times: [], limbs: [], way: null };
+  const last = segments.at(-1), size = sizeOf(robot, measures);
+  if (!last) return { times: [], limbs: [], way: null, size };
   times.push(last.start + last.duration);
 
   const tips = ends(robot).map((link) => ({ link, at: new Vector3(...middleOf(robot, measures, link)), air: [] as Vector3[], own: [] as Vector3[] })), way: Vec3[] = [];
@@ -45,12 +47,39 @@ export function trace(robot: Robot, measures: Measures, { height, centre }: Stan
     }
     way.push([place.x + centre[0], place.y + centre[1], 0]);
   }
-  const size = sizeOf(robot, measures);
   const far = (points: Vector3[]) => points.reduce((sum, p, i) => sum + (i ? p.distanceTo(points[i - 1]) : 0), 0);
   const apart = (a: Vector3[], b: Vector3[]) => a.reduce((sum, p, i) => sum + p.distanceTo(b[i]), 0) / a.length;
   const kept: typeof tips = [], lively = tips.map((t) => ({ t, moved: far(t.own) })).sort((a, b) => b.moved - a.moved), drives = segments.some((s) => s.distance);
   const least = Math.max(size * (drives ? 0.3 : 0.05), (lively[0]?.moved ?? 0) * 0.15); // a robot that drives already has a line on the floor
   // Longest first. The fingers of one hand draw the same line, so one of them will do, and a part that only rides along draws the floor's.
   for (const { t: tip, moved } of lively) if (moved > least && kept.length < (drives ? MOST_DRIVING : MOST) && kept.every((k) => apart(k.own, tip.own) > size * 0.12)) kept.push(tip);
-  return { times, limbs: kept.map((k) => k.air.map((p) => p.toArray() as Vec3)), way: drives ? way : null };
+  return { times, limbs: kept.map((k) => k.air.map((p) => p.toArray() as Vec3)), way: drives ? way : null, size };
+}
+
+/** The stretches of a line that don't go over ground it has been on before, give or take `near`. Dashes on top of dashes would be a mess. */
+export function fresh(line: Vec3[], near: number): Vec3[][] {
+  const been = new Map<string, number>(), out: Vec3[][] = [], cell = (p: Vec3, by: Vec3) => p.map((v, i) => Math.round(v / near) + by[i]).join();
+  const about = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z): Vec3 => [x, y, z])));
+  let far = 0, going = false;
+  line.forEach((p, i) => {
+    const last = line[i - 1] ?? p, step = Math.hypot(...p.map((v, k) => v - last[k]));
+    const again = about.some((by) => { const when = been.get(cell(p, by)); return when !== undefined && far + step - when > near * 4; });
+    if (!again) {
+      if (!going) out.push(i ? [last] : []);
+      out.at(-1)!.push(p);
+      const pieces = Math.max(1, Math.ceil(step / near)); // points can be further apart than `near`, and the ground between them counts too
+      for (let n = 1; n <= pieces; n++) {
+        const key = cell(last.map((v, k) => v + ((p[k] - v) * n) / pieces) as Vec3, [0, 0, 0]);
+        if (!been.has(key)) been.set(key, far + (step * n) / pieces);
+      }
+    }
+    far += step;
+    going = !again;
+  });
+  return out.filter((s) => s.length > 1);
+}
+/** How thick the ink is at each point, as a share of the usual: a pen leaves more of it where it slows down. */
+export function swell(line: Vec3[], times: number[]): number[] {
+  const speed = line.map((p, i) => (i ? Math.hypot(...p.map((v, k) => v - line[i - 1][k])) / (times[i] - times[i - 1] || 1) : 0)), most = Math.max(...speed) || 1;
+  return speed.map((v) => 1.5 - 0.8 * (v / most));
 }

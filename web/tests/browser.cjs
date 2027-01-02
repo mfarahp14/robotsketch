@@ -76,6 +76,9 @@ async function posing(browser) {
 
   await page.hover("#var-fore"); await settle();
   check("a size is written on the robot while it's being looked at", (await page.textContent("#marks")).includes("0.25 m"));
+  await page.focus("#var-base"); await page.hover("#var-upper"); await page.mouse.move(900, 300); await settle();
+  check("a size stays on the robot while its box is in use", (await page.textContent("#marks")).includes("0.2 m"), await page.textContent("#marks"));
+  await page.evaluate(() => document.activeElement.blur());
 
   // A robot that grows taller stays in the picture: nothing but paper along the top edge.
   await hold("#var-fore-more", 2500); await page.mouse.move(900, 600); await settle();

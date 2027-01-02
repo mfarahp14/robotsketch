@@ -28,7 +28,8 @@ export interface Doc {
 }
 /** What a change did, for the view to follow. */
 export interface Change {
-  robot: "same" | "edited" | "new";
+  /** "filled" means that 3D files it lacked have arrived. */
+  robot: "same" | "edited" | "filled" | "new";
   /** The robot's size changed so much that the camera has to move. */
   resized: boolean;
   /** Something the person should hear about. Empty if nothing. */
@@ -180,7 +181,7 @@ export class Session implements Outcome {
     this.inspect();
     this.adopt(this.doc); // sizes that are known now may reveal wheels
     const n = this.missing.length;
-    return { robot: "edited", resized: true, note: n ? `${n} 3D file${n > 1 ? "s are" : " is"} still missing.` : "All 3D files found." };
+    return { robot: "filled", resized: true, note: n ? `${n} 3D file${n > 1 ? "s are" : " is"} still missing.` : "All 3D files found." };
   }
 
   /** Applies one check-up fix, or with no id every fix that needs no judgement. */

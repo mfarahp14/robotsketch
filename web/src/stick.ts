@@ -5,8 +5,8 @@ import type { Measures } from "./solids";
 import { middleOf, sizeOf } from "./stance";
 import { ends } from "./trace";
 
-/** Where it's seen from: the same side as a new robot in the 3D view. */
-const BACK = new Vector3(0.75, -1, 0.5).normalize(), RIGHT = new Vector3(0, 0, 1).cross(BACK).normalize(), UP = BACK.clone().cross(RIGHT);
+/** Where a new robot is looked at from, here and in the 3D view. */
+export const FRONT = new Vector3(0.75, -1, 0.5).normalize(), RIGHT = new Vector3(0, 0, 1).cross(FRONT).normalize(), UP = FRONT.clone().cross(RIGHT);
 
 type Spot = [x: number, y: number];
 export interface Stick {

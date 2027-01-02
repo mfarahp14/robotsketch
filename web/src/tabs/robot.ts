@@ -74,7 +74,7 @@ export function robotTab(app: App) {
   function importedSection() {
     const s = session.doc.source, known = realOpen();
     if (s.kind !== "import") return null;
-    return h("section", {}, h("h2", {}, known?.title ?? session.robot.name),
+    return h("section", {}, h("h2", {}, session.title),
       h("div", { className: "stack gap" },
         h("p", { id: "imported" }, `${count(session.robot.links.length, "part")}, ${count(session.ctx.joints.length, "joint")} you can move${session.wheels ? `, drives on ${session.wheels.left.length + session.wheels.right.length} wheels` : ""}.`),
         known && h("p", { className: "soft" }, `${known.maker ? `Made by ${known.maker}. ` : ""}Licence: ${known.licence}. `, h("a", { href: known.home, target: "_blank", rel: "noopener" }, "See the original files")),
@@ -178,7 +178,7 @@ export function robotTab(app: App) {
       player.stop();
       const robot = as(x);
       app.viewer?.show(robot, session.assets, standOf(session, robot));
-      app.viewer?.plan({ times: [], limbs: [], way: null }); // what it will draw changes with it
+      app.viewer?.plan({ times: [], limbs: [], way: null, size: 1 }); // what it will draw changes with it
       mark(x, robot);
       app.moved();
     };

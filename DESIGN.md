@@ -177,7 +177,7 @@ One variable font does everything. Its casual end (`CASL 1`) is the hand that sk
 
 ## Layout
 
-The paper fills the window, and the drawing is always in sight. The panel is one white sheet on the left, 16px from the edges and 428px wide (468px from 1700px), with the tabs sitting on top of it. In a lesson it grows to 46% of the window, between 428 and 620px. The play bar runs along the bottom of the drawing, and the robot is centred in what the panel and the bar leave free.
+The paper fills the window, and the drawing is always in sight. The panel is one white sheet on the left, 16px from the edges and 428px wide (468px from 1700px), with the tabs sitting on top of it. In a lesson it grows to 46% of the window, between 428 and 620px (680px from 1700px). The play bar runs along the bottom of the drawing, and the robot is centred in what the panel and the bar leave free.
 
 A tab is one column of sections, 30px apart, with 8 to 12px between controls. Values that belong together sit side by side in pairs.
 
@@ -251,8 +251,8 @@ Feedback takes 140ms and a new panel 260ms, always easing out. There's one momen
 ### Don't:
 
 - **Don't** use blue for decoration, or red for anything but a problem.
-- **Don't** put outlines, shadows or gradients on controls. The one gradient there is hides what scrolls.
+- **Don't** put outlines, shadows or gradients on controls. The only gradients fade out what scrolls in the panel, and the drawing behind the play bar.
 - **Don't** add a second accent colour or another font.
 - **Don't** put a box inside a box. A section needs a heading and room, not a border.
-- **Don't** use emoji or text symbols as icons; draw them in `icons.ts`.
+- **Don't** use emoji or text symbols as icons; draw them in `icons.ts`, or in the snippet's file.
 - **Don't** animate anything that isn't feedback, a change of state or the drawing itself.

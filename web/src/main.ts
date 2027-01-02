@@ -42,9 +42,10 @@ const app: App = {
     player.follow(change.robot === "new");
     if (change.robot !== "same") {
       robots.unpoint();
-      example = example && example.follow(); // it may play on the robot that changed
+      example = example && example.follow(change.robot === "new"); // it may play on the robot that changed
+      if (before && change.robot === "new") before.eye = undefined; // that was a look at another robot
     }
-    stage.follow(example ? "edited" : change.robot);
+    stage.follow(example?.why ? "same" : change.robot);
     if (change.resized && change.robot !== "new" && !example) app.viewer?.fit();
     if (change.note) notify(change.note);
     render();

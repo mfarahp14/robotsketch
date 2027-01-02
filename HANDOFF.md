@@ -1,11 +1,12 @@
 # Handoff, 2 January 2027
 
-Work is on branch `claude/sleepy-keller-arno4l`, which continues `claude/wonderful-babbage-al6k54`. The user deleted their earlier chats, so this file and the commits are all that's left of them. There is no pull request. Read `CLAUDE.md` (commands, architecture) and `PRODUCT.md` (who it's for, principles, the computer vision idea) first; this file only adds what they don't say. Delete it once it's out of date.
+Work is on branch `claude/sleepy-keller-arno4l`, which continues `claude/wonderful-babbage-al6k54`. The user deleted their earlier chats, so this file and the commits are all that's left of them. There is no pull request. Read `CLAUDE.md` (commands, architecture), `PRODUCT.md` (who it's for, principles, the computer vision idea) and `DESIGN.md` (the look) first; this file only adds what they don't say. Delete it once it's out of date.
 
 ## What the user wants
 
 - A browser tool: open or build any robot, pose it, build a program from snippets, export a ROS 2 project that runs. Very opinionated, for learners and makers, in plain language.
-- Product fixes first. Then teaching pages in the style of GeeksforGeeks, one per snippet, opened from inside the app. Later, connecting ready-made computer vision modules (not writing or training them).
+- Product fixes first: done. Then teaching pages in the style of GeeksforGeeks, one per snippet, opened from inside the app: done. Later, connecting ready-made computer vision modules (not writing or training them).
+- "Polish the UI", "as insane and beautiful as possible", "keep reiterating", "I want an identity for the tool": done as the robot that draws. The user left the look open and hasn't reacted to it yet, so it may still change.
 - Short, plain replies with one recommendation. They don't know this code. They felt the last session made a lot of mistakes.
 
 ## Joints that strayed in Gazebo: solved, except that Fetch's neck is weak
@@ -20,14 +21,20 @@ The fix: Gazebo's joints take speeds (`config/gazebo.yaml`) and have more room p
 
 All 91 library robots and 4 presets were run once with the fix, three at a time. All 95 finished and 93 followed, PR2 and Robotiq 2F-85 among them. The other two: Fetch's head (0.14), and `rsk`, reported as "hardly moved" because its program only asks for 1 mm, which it does.
 
+## Turns that came out too wide in Gazebo: solved
+
+The rover turned 103 degrees when asked for 90, and ended a square 11 cm and 20 degrees off. A flat wheel touches the floor at its inner edge, not in the middle where the controller counts from. Driven wheels now collide as balls. Fetch then showed a second mistake: a turn counted as done while the robot was still swinging past its goal, so `robot.py` now waits until it has stayed there for 0.3 seconds. After both, the rover ends its whole program 0.4 cm and 0.5 degrees off, and Fetch 0.3 cm and 0.5 degrees.
+
 ## What was and wasn't checked
 
 | | State |
 |---|---|
-| App tests, type checks, clicking through the built app | Pass with the fix |
-| 91 library robots and 4 presets in Gazebo | All finished; joints followed except Fetch's head, see above. Library robots ran their starter program only; Gazebo's window was never opened |
-| Library report | Rebuilt on 2 January with the fix: no differences |
-| Ordinary Ubuntu install, real robot | Never tried |
+| App tests, type checks, clicking through the built app | Pass |
+| The 4 presets in Gazebo, with every snippet | Run again after the change to driving: all finished and followed |
+| 91 library robots in Gazebo | Run once, with their starter program, before driven wheels became balls: all finished, and followed except Fetch's head, see above. Only Fetch was run again after that |
+| RViz's and Gazebo's windows | Opened once each on a made-up screen, for the arm and the rover (Gazebo: the arm only). Both show the robot moving |
+| Library report | Rebuilt on 2 January after the redesign: no differences |
+| Ordinary Ubuntu install, real robot, speed on a real graphics card | Never tried. Ctrl-C in a real terminal not since `robot.py` changed |
 
 ## Running Gazebo
 
@@ -57,4 +64,4 @@ https://claude.ai/artifact/UPZz6rrR16nXZeoMyRZASu is private to the user and has
 ## Waiting for the user's answer
 
 1. Delete the unused older previews `preview_plotly.py` and `preview_mpl.py`? Recommended: yes.
-2. Add objects to pick up in Gazebo? "Pick up and put down" closes on nothing today. Recommended: yes, before computer vision.
+2. Add objects to pick up in Gazebo? "Pick up and put down" closes on nothing today. Recommended: yes, before computer vision. It needs a change in the robot's code first: with something in the gripper the fingers never reach their target, and `robot.move_to` stops the program when that happens.

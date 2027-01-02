@@ -238,6 +238,10 @@ const perUnit = (j: Joint) => (j.type === "prismatic" ? 1 : 180 / Math.PI);
 export const unitOf = (j: Joint) => (j.type === "prismatic" ? "m" : "°");
 /** How many decimals are worth showing of where a joint is: tenths of a degree, or millimetres. */
 export const placesOf = (j: Joint) => (j.type === "prismatic" ? 3 : 1);
+/** A number as people read it, with at most this many places. */
+export const tidy = (v: number, places: number) => String(Number(v.toFixed(places))).replace("-", "−");
+/** Where a joint is, in the units people see, as words. */
+export const withUnit = (j: Joint, shown: number) => `${tidy(shown, placesOf(j))}${unitOf(j) === "m" ? " m" : "°"}`;
 export const toShown = (j: Joint, v: number) => v * perUnit(j);
 export const fromShown = (j: Joint, v: number) => v / perUnit(j);
 /** A position as people see it: limited to the joint's range and rounded, never rounded past a limit. */

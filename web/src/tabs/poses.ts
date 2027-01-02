@@ -1,6 +1,6 @@
 // The second tab: moving the robot by hand, a part or a joint at a time, and saving where it is as poses.
 import { $, attempt, h, holdButton, iconButton, notify, picker, stepper, whileUsed } from "../dom";
-import { type IconName, icon } from "../icons";
+import { type IconName, icon, svg } from "../icons";
 import { type Mark, rangeMark } from "../marks";
 import { along, movers } from "../reach";
 import { type DrivenJoint, type Positions, type Vec3, fromShown, placesOf, tidyShown, unitOf } from "../robot";
@@ -11,12 +11,6 @@ import type { App } from "./app";
 
 const WAYS: [id: string, label: string, to: Vec3, arrow: IconName][] = [["forward", "Forward", [1, 0, 0], "up"], ["left", "Left", [0, 1, 0], "left"], ["right", "Right", [0, -1, 0], "right"], ["back", "Back", [-1, 0, 0], "down"], ["up", "Up", [0, 0, 1], "up"], ["down", "Down", [0, 0, -1], "down"]];
 
-/** A drawing made of shapes, as an element. Lines keep their width at any size. */
-function svg(className: string, box: string, inside: string): SVGElement {
-  const t = document.createElement("template");
-  t.innerHTML = `<svg class="${className}" viewBox="${box}" aria-hidden="true">${inside}</svg>`;
-  return t.content.firstElementChild as SVGElement;
-}
 const WIDE = 96, HIGH = 72; // of a drawn pose
 const dots = (at: [number, number][], rest: string) => at.map(([x, y]) => `<circle cx="${x}" cy="${y}" ${rest}/>`).join("");
 const drawn = ({ lines, joints, pens }: Stick) => svg("stick", `-10 -10 ${WIDE + 20} ${HIGH + 20}`, `<path d="${lines}"/>${dots(joints, `r="3"`)}${dots(pens, `r="4.2" class="pen"`)}`);
