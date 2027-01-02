@@ -14,6 +14,10 @@
 
 **Pose**: a saved, named position for the robot's joints.
 
+**Paper**: the coloured sheet a robot is drawn on. Each robot keeps its own.
+
+**Pen**: the blue line and dot that show what the robot has done: in the air, along the play bar and down the program.
+
 **Wheels**: the wheels a robot drives on, found from its shape. A robot without usable ones has a reason why not.
 
 **Place**: where a robot on wheels has got to on the floor, and which way it faces.
